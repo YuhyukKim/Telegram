@@ -1,0 +1,15 @@
+{
+  "folder": "수집용",
+  "model_extract": "claude-haiku-5-5",
+  "model_summary": "claude-sonnet-5-5",
+  "batch_size": 40,
+  "max_chars_per_post": 600,
+  "top_posts": 10,
+  "top_stocks": 10,
+  "top_keywords": 5,
+  "weight_views": 1,
+  "weight_forwards": 30,
+  "weight_reactions": 10,
+  "brand": "Even Research",
+  "channel_link": "https://t.me/evenresearch"
+}

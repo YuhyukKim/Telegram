@@ -1,0 +1,57 @@
+name: 52w — 한·일·미 52주 신고가
+on:
+  schedule:
+    - cron: '20 7 * * 1-5'    # KST 월~금 16:20 → 한국·일본
+    - cron: '40 22 * * 1-5'   # KST 화~토 07:40 → 미국(전일 세션)
+  workflow_dispatch:
+    inputs:
+      markets:
+        description: 시장 (kr jp us 중 공백 구분)
+        default: kr jp
+      live:
+        description: 실제 채널 발송 (체크 해제 시 --dry 테스트)
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency: { group: 52w, cancel-in-progress: false }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      KIS_APP_KEY: ${{ secrets.KIS_APP_KEY }}
+      KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      BRIEF_MODEL: ${{ vars.BRIEF_MODEL || 'claude-haiku-5-5' }}
+      # 예약 실행은 저장소 변수 LIVE=true일 때만 실제 발송, 수동 실행은 live 체크 시에만 발송 (그 외 --dry)
+      LIVE: ${{ (github.event_name == 'workflow_dispatch' && inputs.live) || (github.event_name == 'schedule' && vars.LIVE == 'true') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: 한투 토큰 캐시 복원 (하루 1회 발급 유지)
+        uses: actions/cache/restore@v4
+        with:
+          path: night_bot/.kis_token.json
+          key: kis-token-${{ github.run_id }}
+          restore-keys: kis-token-
+      - name: 스캔 → Company Brief(Claude API) → 발송
+        run: |
+          case "${{ github.event.schedule }}" in
+            '20 7 * * 1-5') M="kr jp" ;;
+            '40 22 * * 1-5') M="us" ;;
+            *) M="${{ inputs.markets }}" ;;
+          esac
+          echo "markets: $M  live: $LIVE"
+          python 52w_bot/nh.py run $M $([ "$LIVE" = "true" ] || echo --dry)
+      - name: 상태 커밋 (발송 기록 posts.json)
+        if: always() && env.LIVE == 'true'
+        run: scripts/commit_state.sh 52w_bot/runs
+      - name: 한투 토큰 캐시 저장
+        if: always() && hashFiles('night_bot/.kis_token.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: night_bot/.kis_token.json
+          key: kis-token-${{ github.run_id }}

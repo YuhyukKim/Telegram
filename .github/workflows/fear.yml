@@ -1,0 +1,59 @@
+name: fear — 한·미 공포탐욕지수
+on:
+  schedule:
+    - cron: '7 22 * * 0-5'      # KST 월~토 07:07
+  workflow_dispatch:
+    inputs:
+      live:
+        description: 실제 채널 발송 (체크 해제 시 --dry 테스트)
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency: { group: fear, cancel-in-progress: false }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      KIS_APP_KEY: ${{ secrets.KIS_APP_KEY }}
+      KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
+      # 예약 실행은 저장소 변수 LIVE=true일 때만 실제 발송, 수동 실행은 live 체크 시에만 발송 (그 외 --dry)
+      LIVE: ${{ (github.event_name == 'workflow_dispatch' && inputs.live) || (github.event_name == 'schedule' && vars.LIVE == 'true') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: 한투 토큰 캐시 복원 (하루 1회 발급 유지)
+        uses: actions/cache/restore@v4
+        with:
+          path: night_bot/.kis_token.json
+          key: kis-token-${{ github.run_id }}
+          restore-keys: kis-token-
+      - name: 미국 (CNN F&G 자동 수집 + VIX)
+        id: us
+        continue-on-error: true
+        run: |
+          D=$([ "$LIVE" = "true" ] || echo --dry)
+          python fear_bot/fear.py build-split us
+          python fear_bot/fear.py send-split us $D
+      - name: 한국 (Even Research 산출 + VKOSPI 한투)
+        id: kr
+        continue-on-error: true
+        run: |
+          D=$([ "$LIVE" = "true" ] || echo --dry)
+          python fear_bot/fear.py build-split kr
+          python fear_bot/fear.py send-split kr $D
+      - name: 상태 커밋
+        if: always() && env.LIVE == 'true'
+        run: scripts/commit_state.sh fear_bot/sent.json fear_bot/history.csv fear_bot/inputs.json
+      - name: 한투 토큰 캐시 저장
+        if: always() && hashFiles('night_bot/.kis_token.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: night_bot/.kis_token.json
+          key: kis-token-${{ github.run_id }}
+      - name: 실패 표시
+        if: steps.us.outcome == 'failure' || steps.kr.outcome == 'failure'
+        run: echo "::error::us=${{ steps.us.outcome }} kr=${{ steps.kr.outcome }}" && exit 1

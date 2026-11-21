@@ -1,0 +1,48 @@
+name: night — KOSPI200 야간선물
+on:
+  schedule:
+    - cron: '3 12,15,18 * * 1-5'   # KST 21:03 · 00:03 · 03:03 (야간장 월 18:00 ~ 토 06:00)
+    - cron: '5 21 * * 1-5'         # KST 06:05 마감본
+  workflow_dispatch:
+    inputs:
+      live:
+        description: 실제 채널 발송 (체크 해제 시 --dry 테스트)
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency: { group: night, cancel-in-progress: false }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      KIS_APP_KEY: ${{ secrets.KIS_APP_KEY }}
+      KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
+      # 예약 실행은 저장소 변수 LIVE=true일 때만 실제 발송, 수동 실행은 live 체크 시에만 발송 (그 외 --dry)
+      LIVE: ${{ (github.event_name == 'workflow_dispatch' && inputs.live) || (github.event_name == 'schedule' && vars.LIVE == 'true') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: 한투 토큰 캐시 복원 (하루 1회 발급 유지)
+        uses: actions/cache/restore@v4
+        with:
+          path: night_bot/.kis_token.json
+          key: kis-token-${{ github.run_id }}
+          restore-keys: kis-token-
+      - name: 빌드·발송
+        run: |
+          mkdir -p night_bot/out
+          python night_bot/night.py build
+          if [ -f night_bot/out/latest.json ]; then python night_bot/night.py send $([ "$LIVE" = "true" ] || echo --dry); fi
+      - name: 상태 커밋
+        if: always() && env.LIVE == 'true'
+        run: scripts/commit_state.sh night_bot/sent.json
+      - name: 한투 토큰 캐시 저장
+        if: always() && hashFiles('night_bot/.kis_token.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: night_bot/.kis_token.json
+          key: kis-token-${{ github.run_id }}

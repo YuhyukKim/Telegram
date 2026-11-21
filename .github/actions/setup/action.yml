@@ -1,0 +1,18 @@
+name: setup
+description: Python·패키지·한글 폰트 설치
+inputs:
+  fonts:
+    description: 차트용 Noto CJK 폰트 설치 여부
+    default: 'true'
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+        cache: pip
+    - shell: bash
+      run: pip install -q -r requirements.txt
+    - if: inputs.fonts == 'true'
+      shell: bash
+      run: sudo apt-get install -y -qq fonts-noto-cjk > /dev/null && fc-cache -f > /dev/null

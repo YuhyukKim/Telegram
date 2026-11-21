@@ -1,0 +1,18 @@
+# 비밀값 — 절대 커밋 금지
+.env
+kis_keys.txt
+*.session
+*.session-journal
+.kis_token.json
+
+# 실행 산출물
+__pycache__/
+*.pyc
+*.bak*
+*/out/
+issue_bot/data/
+issue_bot/logs/
+issue_bot/requests/
+issue_bot/reports/
+52w_bot/runs/**/*.csv
+52w_bot/runs/**/*.png

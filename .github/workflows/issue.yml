@@ -1,0 +1,37 @@
+name: issue — 텔레그램 이슈 리포트
+on:
+  # 텔레그램 계정 세션을 GitHub 서버에서 쓰는 것이 안정적인지 수동 실행으로 1~2주 확인한 뒤 아래 주석을 푼다.
+  # schedule:
+  #   - cron: '7 0,6 * * *'     # KST 09:07 · 15:07
+  workflow_dispatch:
+    inputs:
+      live:
+        description: 실제 채널 발송 (체크 해제 시 --dry 테스트)
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency: { group: issue, cancel-in-progress: false }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      TG_API_ID: ${{ secrets.TG_API_ID }}
+      TG_API_HASH: ${{ secrets.TG_API_HASH }}
+      TG_SESSION: ${{ secrets.TG_SESSION }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      # 예약 실행은 저장소 변수 LIVE=true일 때만 실제 발송, 수동 실행은 live 체크 시에만 발송 (그 외 --dry)
+      LIVE: ${{ (github.event_name == 'workflow_dispatch' && inputs.live) || (github.event_name == 'schedule' && vars.LIVE == 'true') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          fonts: 'false'
+      - name: 수집(Telethon) → 분석(Haiku 추출 + Sonnet 요약) → 발송
+        run: python issue_bot/issue.py run $([ "$LIVE" = "true" ] || echo --dry)
+      - name: 상태 커밋
+        if: always() && env.LIVE == 'true'
+        run: scripts/commit_state.sh issue_bot/sent.json
