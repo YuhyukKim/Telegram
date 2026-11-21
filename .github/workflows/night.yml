@@ -2,7 +2,7 @@ name: night — KOSPI200 야간선물
 on:
   schedule:
     - cron: '3 12,15,18 * * 1-5'   # KST 21:03 · 00:03 · 03:03 (야간장 월 18:00 ~ 토 06:00)
-    - cron: '5 21 * * 1-5'         # KST 06:05 마감본
+    - cron: '3 21 * * 1-5'         # KST 06:03 마감본
   workflow_dispatch:
     inputs:
       live:

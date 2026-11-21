@@ -1,8 +1,8 @@
 name: 52w — 한·일·미 52주 신고가
 on:
   schedule:
-    - cron: '20 7 * * 1-5'    # KST 월~금 16:20 → 한국·일본
-    - cron: '40 22 * * 1-5'   # KST 화~토 07:40 → 미국(전일 세션)
+    - cron: '7 7 * * 1-5'     # KST 월~금 16:07 → 한국·일본
+    - cron: '7 22 * * 1-5'    # KST 화~토 07:07 → 미국(전일 세션)
   workflow_dispatch:
     inputs:
       markets:
@@ -40,8 +40,8 @@ jobs:
       - name: 스캔 → Company Brief(Claude API) → 발송
         run: |
           case "${{ github.event.schedule }}" in
-            '20 7 * * 1-5') M="kr jp" ;;
-            '40 22 * * 1-5') M="us" ;;
+            '7 7 * * 1-5') M="kr jp" ;;
+            '7 22 * * 1-5') M="us" ;;
             *) M="${{ inputs.markets }}" ;;
           esac
           echo "markets: $M  live: $LIVE"

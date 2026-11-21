@@ -1,9 +1,16 @@
 name: fear — 한·미 공포탐욕지수
 on:
   schedule:
-    - cron: '7 22 * * 0-5'      # KST 월~토 07:07
+    - cron: '37 7 * * 1-5'    # KST 월~금 16:37  한국 장마감 후 계산(발송 없음)
+    - cron: '20 22 * * 1-5'   # KST 화~토 07:20  한국 발송(전일 계산분)
+    - cron: '37 1 * * 2-6'    # KST 화~토 10:37  미국 계산·발송(CNN 전일 마감 확정 후)
   workflow_dispatch:
     inputs:
+      part:
+        description: 실행할 부분
+        type: choice
+        options: [us, kr-build, kr-send, kr-build-send]
+        default: us
       live:
         description: 실제 채널 발송 (체크 해제 시 --dry 테스트)
         type: boolean
@@ -14,7 +21,7 @@ concurrency: { group: fear, cancel-in-progress: false }
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     env:
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -22,29 +29,65 @@ jobs:
       KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
       # 예약 실행은 저장소 변수 LIVE=true일 때만 실제 발송, 수동 실행은 live 체크 시에만 발송 (그 외 --dry)
       LIVE: ${{ (github.event_name == 'workflow_dispatch' && inputs.live) || (github.event_name == 'schedule' && vars.LIVE == 'true') }}
+      PART: ${{ github.event.schedule == '37 7 * * 1-5' && 'kr-build' || github.event.schedule == '20 22 * * 1-5' && 'kr-send' || github.event.schedule == '37 1 * * 2-6' && 'us' || inputs.part }}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
-      - name: 한투 토큰 캐시 복원 (하루 1회 발급 유지)
+        with:
+          fonts: ${{ env.PART != 'kr-send' }}
+      - name: 한투 토큰 캐시 복원
+        if: env.PART == 'kr-build' || env.PART == 'kr-build-send'
         uses: actions/cache/restore@v4
         with:
           path: night_bot/.kis_token.json
           key: kis-token-${{ github.run_id }}
           restore-keys: kis-token-
-      - name: 미국 (CNN F&G 자동 수집 + VIX)
-        id: us
-        continue-on-error: true
+
+      - name: 미국 — CNN·VIX 기준일 일치 확인 후 발송
+        if: env.PART == 'us'
         run: |
           D=$([ "$LIVE" = "true" ] || echo --dry)
-          python fear_bot/fear.py build-split us
-          python fear_bot/fear.py send-split us $D
-      - name: 한국 (Even Research 산출 + VKOSPI 한투)
-        id: kr
-        continue-on-error: true
+          cd fear_bot && cp history.csv /tmp/history.bak
+          for i in 1 2; do
+            python fear.py build-split us
+            KEY=$(python -c "import json;print([p['key'] for p in json.load(open('out/latest_split.json')) if p['key'].startswith('us|')][0])")
+            C=$(echo $KEY | cut -d'|' -f2); V=$(echo $KEY | cut -d'|' -f3)
+            [ "$C" = "$V" ] && break
+            [ $i = 1 ] && { echo "CNN($C)과 VIX($V) 기준일 불일치 → CNN 미갱신, 20분 후 재시도"; sleep 1200; continue; }
+            cp /tmp/history.bak history.csv; echo "::error::CNN($C)·VIX($V) 기준일 불일치 지속 → 발송 안 함"; exit 1
+          done
+          python fear.py send-split us $D
+
+      - name: 한국 — 장마감 후 계산
+        if: env.PART == 'kr-build' || env.PART == 'kr-build-send'
         run: |
-          D=$([ "$LIVE" = "true" ] || echo --dry)
           python fear_bot/fear.py build-split kr
-          python fear_bot/fear.py send-split kr $D
+          KEY=$(python -c "import json;print([p['key'] for p in json.load(open('fear_bot/out/latest_split.json')) if p['key'].startswith('kr|')][0])")
+          echo "KEY $KEY (오늘 $(TZ=Asia/Seoul date +%F))"
+      - name: 한국 계산분 보관 (다음 날 아침 발송용)
+        if: env.PART == 'kr-build'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            fear_bot/out/latest_split.json
+            fear_bot/out/kr.png
+          key: fear-kr-${{ github.run_id }}
+
+      - name: 한국 계산분 복원
+        if: env.PART == 'kr-send'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            fear_bot/out/latest_split.json
+            fear_bot/out/kr.png
+          key: fear-kr-${{ github.run_id }}
+          restore-keys: fear-kr-
+      - name: 한국 — 발송
+        if: env.PART == 'kr-send' || env.PART == 'kr-build-send'
+        run: |
+          [ -f fear_bot/out/latest_split.json ] || { echo "::error::전일 계산분 없음 → 발송 안 함"; exit 1; }
+          python fear_bot/fear.py send-split kr $([ "$LIVE" = "true" ] || echo --dry)
+
       - name: 상태 커밋
         if: always() && env.LIVE == 'true'
         run: scripts/commit_state.sh fear_bot/sent.json fear_bot/history.csv fear_bot/inputs.json
@@ -54,6 +97,3 @@ jobs:
         with:
           path: night_bot/.kis_token.json
           key: kis-token-${{ github.run_id }}
-      - name: 실패 표시
-        if: steps.us.outcome == 'failure' || steps.kr.outcome == 'failure'
-        run: echo "::error::us=${{ steps.us.outcome }} kr=${{ steps.kr.outcome }}" && exit 1

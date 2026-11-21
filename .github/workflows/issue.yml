@@ -1,8 +1,7 @@
 name: issue — 텔레그램 이슈 리포트
 on:
-  # 텔레그램 계정 세션을 GitHub 서버에서 쓰는 것이 안정적인지 수동 실행으로 1~2주 확인한 뒤 아래 주석을 푼다.
-  # schedule:
-  #   - cron: '7 0,6 * * *'     # KST 09:07 · 15:07
+  schedule:
+    - cron: '47 23,5 * * *'   # KST 매일 08:47 · 14:47 (09시·15시 회차)
   workflow_dispatch:
     inputs:
       live:
