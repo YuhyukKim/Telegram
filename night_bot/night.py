@@ -39,8 +39,12 @@ def token():
         t = json.load(open(TOK))
         if t['exp'] > time.time() + 600:
             return t['tok']
-    r = requests.post(f'{HOST}/oauth2/tokenP', json={'grant_type': 'client_credentials', 'appkey': E['KIS_APP_KEY'],
-                      'appsecret': E['KIS_APP_SECRET']}, timeout=20).json()
+    for i in range(4):                            # 발급 제한(1분당 1회, EGW00133) → 최대 3회 대기 후 재시도
+        r = requests.post(f'{HOST}/oauth2/tokenP', json={'grant_type': 'client_credentials', 'appkey': E['KIS_APP_KEY'],
+                          'appsecret': E['KIS_APP_SECRET']}, timeout=20).json()
+        if r.get('error_code') != 'EGW00133' or i == 3:
+            break
+        print('토큰 발급 대기(1분당 1회 제한) → 65초 후 재시도'); time.sleep(65)
     if 'access_token' not in r:
         sys.exit(f"토큰 발급 실패: {r.get('error_code')} {r.get('error_description')}")
     json.dump({'tok': r['access_token'], 'exp': time.time() + int(r.get('expires_in', 86400))}, open(TOK, 'w'))
