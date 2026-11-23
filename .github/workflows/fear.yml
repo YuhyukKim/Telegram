@@ -11,8 +11,8 @@ on:
         type: choice
         options: [us, kr-build, kr-send, kr-build-send]
         default: us
-      live:
-        description: 실제 채널 발송 (체크 해제 시 --dry 테스트)
+      dry:
+        description: 드라이런 (체크 시 발송 없이 테스트, 체크 해제 시 실제 채널 발송)
         type: boolean
         default: false
 permissions:
@@ -27,8 +27,8 @@ jobs:
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       KIS_APP_KEY: ${{ secrets.KIS_APP_KEY }}
       KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
-      # 예약 실행은 저장소 변수 LIVE=true일 때만 실제 발송, 수동 실행은 live 체크 시에만 발송 (그 외 --dry)
-      LIVE: ${{ (github.event_name == 'workflow_dispatch' && inputs.live) || (github.event_name == 'schedule' && vars.LIVE == 'true') }}
+      # 예약 실행은 저장소 변수 LIVE=true일 때만 실제 발송, 수동 실행은 dry 체크 해제 시 실제 발송 (체크 시 --dry)
+      LIVE: ${{ (github.event_name == 'workflow_dispatch' && !inputs.dry) || (github.event_name == 'schedule' && vars.LIVE == 'true') }}
       PART: ${{ github.event.schedule == '37 7 * * 1-5' && 'kr-build' || github.event.schedule == '20 22 * * 1-5' && 'kr-send' || github.event.schedule == '37 1 * * 2-6' && 'us' || inputs.part }}
     steps:
       - uses: actions/checkout@v4

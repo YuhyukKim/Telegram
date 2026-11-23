@@ -8,8 +8,8 @@ on:
       markets:
         description: 시장 (kr jp us 중 공백 구분)
         default: kr jp
-      live:
-        description: 실제 채널 발송 (체크 해제 시 --dry 테스트)
+      dry:
+        description: 드라이런 (체크 시 발송 없이 테스트, 체크 해제 시 실제 채널 발송)
         type: boolean
         default: false
 permissions:
@@ -26,8 +26,8 @@ jobs:
       KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       BRIEF_MODEL: ${{ vars.BRIEF_MODEL || 'claude-haiku-5-5' }}
-      # 예약 실행은 저장소 변수 LIVE=true일 때만 실제 발송, 수동 실행은 live 체크 시에만 발송 (그 외 --dry)
-      LIVE: ${{ (github.event_name == 'workflow_dispatch' && inputs.live) || (github.event_name == 'schedule' && vars.LIVE == 'true') }}
+      # 예약 실행은 저장소 변수 LIVE=true일 때만 실제 발송, 수동 실행은 dry 체크 해제 시 실제 발송 (체크 시 --dry)
+      LIVE: ${{ (github.event_name == 'workflow_dispatch' && !inputs.dry) || (github.event_name == 'schedule' && vars.LIVE == 'true') }}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup

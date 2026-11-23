@@ -39,7 +39,7 @@ python tools/new_tg_session.py
 PC의 `issue.session`과는 별개의 새 로그인이라 서로 충돌하지 않는다. 텔레그램 앱 → 설정 → 기기에서 "EvenResearch GitHub Actions"로 보이며, 거기서 종료하면 즉시 무효화된다.
 
 ### 3. 테스트 (발송 없음)
-**Actions 탭 → 워크플로 선택 → Run workflow** (live 체크 해제)
+**Actions 탭 → 워크플로 선택 → Run workflow** (**dry 체크** = 발송 없는 테스트, 체크 해제 = 실제 발송)
 → 로그에 캡션과 `DRY`가 찍히면 정상이다. 수동 실행으로 시험할 때 확인할 것:
 - `night`: 한투 API가 해외(GitHub) 서버 접속을 허용하는지 (토큰 발급 실패 메시지 여부)
 - `fear`: `CNN 수집 실패` 메시지 여부 (실패하면 저장소의 `inputs.json` 값으로 대체됨)

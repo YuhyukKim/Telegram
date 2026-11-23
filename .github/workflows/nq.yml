@@ -5,8 +5,8 @@ on:
     - cron: '30 2,5,8,11,14 * * 1-5'     # KST 월~금 11:30 · 14:30 · 17:30 · 20:30 · 23:30
   workflow_dispatch:
     inputs:
-      live:
-        description: 실제 채널 발송 (체크 해제 시 --dry 테스트)
+      dry:
+        description: 드라이런 (체크 시 발송 없이 테스트, 체크 해제 시 실제 채널 발송)
         type: boolean
         default: false
 permissions:
@@ -19,8 +19,8 @@ jobs:
     env:
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-      # 예약 실행은 저장소 변수 LIVE=true일 때만 실제 발송, 수동 실행은 live 체크 시에만 발송 (그 외 --dry)
-      LIVE: ${{ (github.event_name == 'workflow_dispatch' && inputs.live) || (github.event_name == 'schedule' && vars.LIVE == 'true') }}
+      # 예약 실행은 저장소 변수 LIVE=true일 때만 실제 발송, 수동 실행은 dry 체크 해제 시 실제 발송 (체크 시 --dry)
+      LIVE: ${{ (github.event_name == 'workflow_dispatch' && !inputs.dry) || (github.event_name == 'schedule' && vars.LIVE == 'true') }}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
