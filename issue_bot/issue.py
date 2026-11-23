@@ -168,8 +168,7 @@ EXTRACT_PROMPT = """아래는 한국 주식 텔레그램 채널들의 오늘 게
 - keywords: 글의 핵심 주제 키워드 최대 4개 (예: AI, 금리, 연준, 반도체, HBM, 환율, 유가, IPO). entities의 name도 같은 표기로 포함 가능.
   일반어(시장, 주식, 증시, 오늘)는 제외.
 
-출력: JSON 배열만, 설명 없이.
-[{"i": 0, "sent": -30, "entities": [{"name": "NVDA", "type": "stock", "stance": -50}], "keywords": ["AI", "NVDA"]}, ...]
+출력: emit 도구의 rows에 게시글마다 1건씩 담아 제출한다. i는 게시글 태그의 i 값 그대로.
 
 게시글:
 """
@@ -181,23 +180,64 @@ SUMMARY_PROMPT = """너는 증권사 리서치센터 시황 애널리스트다. 
 [주목 종목 — 언급 게시글 수, 논조 점수, 대표 게시글 발췌]
 {ents}
 
-다음을 JSON으로만 출력하라.
-{{"summary": "오늘 시장 분위기를 만든 핵심 원인 2~3가지를 한 문장으로 (70자 이내, 명사형 종결 '~확산', '~부각' 등)",
-  "reasons": {{"종목명": "논조의 근거가 된 구체적 사실 (수치·이벤트 중심, 45자 이내, 쉼표로 2~3개 사실 나열 가능)", ...}}}}
-- reasons의 키는 위 주목 종목 이름을 그대로 쓴다.
+emit 도구로 다음을 제출하라.
+- summary: 오늘 시장 분위기를 만든 핵심 원인 2~3가지를 한 문장으로 (70자 이내, 명사형 종결 '~확산', '~부각' 등)
+- reasons: 주목 종목마다 {{name, reason}} 1건. name은 위 주목 종목 이름을 그대로 쓰고,
+  reason은 논조의 근거가 된 구체적 사실 (수치·이벤트 중심, 45자 이내, 쉼표로 2~3개 사실 나열 가능).
 - 발췌에 없는 사실은 쓰지 않는다. 추측·전망 표현 금지.
 """
 
 
-def _llm(model, prompt, max_tokens=8000):
+EXTRACT_SCHEMA = {'type': 'object', 'required': ['rows'], 'properties': {'rows': {'type': 'array', 'items': {
+    'type': 'object', 'required': ['i', 'sent', 'entities', 'keywords'], 'properties': {
+        'i': {'type': 'integer'}, 'sent': {'type': 'integer'},
+        'entities': {'type': 'array', 'items': {'type': 'object', 'required': ['name', 'type', 'stance'], 'properties': {
+            'name': {'type': 'string'}, 'type': {'type': 'string', 'enum': ['stock', 'company', 'crypto', 'index', 'etf']},
+            'stance': {'type': 'integer'}}}},
+        'keywords': {'type': 'array', 'items': {'type': 'string'}}}}}}}
+SUMMARY_SCHEMA = {'type': 'object', 'required': ['summary', 'reasons'], 'properties': {
+    'summary': {'type': 'string'},
+    'reasons': {'type': 'array', 'items': {'type': 'object', 'required': ['name', 'reason'], 'properties': {
+        'name': {'type': 'string'}, 'reason': {'type': 'string'}}}}}}
+
+
+def _llm(model, prompt, schema, max_tokens=8000, tries=2):
+    """도구 호출(tool_use)로 스키마에 맞는 결과를 강제 → 따옴표·쉼표 깨진 JSON 문제 제거. 실패 시 재시도."""
     import anthropic
     if 'ANTHROPIC_API_KEY' not in E:
         sys.exit('.env에 ANTHROPIC_API_KEY가 없습니다.')
-    cli = anthropic.Anthropic(api_key=E['ANTHROPIC_API_KEY'])
-    r = cli.messages.create(model=model, max_tokens=max_tokens, messages=[{'role': 'user', 'content': prompt}])
-    t = ''.join(b.text for b in r.content if b.type == 'text')
-    m = re.search(r'[\[{].*[\]}]', t, re.S)
-    return json.loads(m.group(0))
+    cli = anthropic.Anthropic(api_key=E['ANTHROPIC_API_KEY'], max_retries=3)
+    tool = {'name': 'emit', 'description': '분석 결과를 구조화해 제출한다.', 'input_schema': schema}
+    err = None
+    for k in range(tries):
+        try:
+            r = cli.messages.create(model=model, max_tokens=max_tokens, tools=[tool],
+                                    tool_choice={'type': 'tool', 'name': 'emit'},
+                                    messages=[{'role': 'user', 'content': prompt}])
+            if r.stop_reason == 'max_tokens':
+                raise ValueError('출력 길이 초과(max_tokens)')
+            for b in r.content:
+                if b.type == 'tool_use':
+                    return b.input
+            raise ValueError(f'도구 결과 없음 (stop_reason={r.stop_reason})')
+        except Exception as e:
+            err = e
+            if k + 1 < tries:
+                log(f'재시도 {k + 1}: {repr(e)[:150]}')
+    raise err
+
+
+def _extract(chunk, offset, lim):
+    """배치 추출. 실패하면 절반으로 나눠 한 번 더 시도."""
+    body = '\n\n'.join(f'<post i="{offset + k}" ch="{p["channel"]}">\n{p["text"][:lim]}\n</post>' for k, p in enumerate(chunk))
+    try:
+        return _llm(CFG['model_extract'], EXTRACT_PROMPT + body, EXTRACT_SCHEMA, 12000)['rows']
+    except Exception as e:
+        if len(chunk) <= 5:
+            log(f'추출 실패 (i={offset}~{offset + len(chunk) - 1}):', repr(e)[:150]); return []
+        h = len(chunk) // 2
+        log(f'추출 실패 → 반으로 나눠 재시도 (i={offset}~):', repr(e)[:120])
+        return _extract(chunk[:h], offset, lim) + _extract(chunk[h:], offset + h, lim)
 
 
 def analyze(posts):
@@ -205,12 +245,13 @@ def analyze(posts):
     ext = {}
     for s in range(0, len(posts), CFG['batch_size']):
         chunk = posts[s:s + CFG['batch_size']]
-        body = '\n\n'.join(f'<post i="{s + k}" ch="{p["channel"]}">\n{p["text"][:lim]}\n</post>' for k, p in enumerate(chunk))
-        try:
-            for row in _llm(CFG['model_extract'], EXTRACT_PROMPT + body):
-                ext[int(row['i'])] = row
-        except Exception as e:
-            log(f'추출 실패 (batch {s}):', e)
+        for row in _extract(chunk, s, lim):
+            try:
+                i = int(row['i'])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if 0 <= i < len(posts):
+                ext[i] = row
         log(f'추출 {min(s + CFG["batch_size"], len(posts))}/{len(posts)}')
 
     # 가중치: 인기도의 로그 (조회수 큰 채널이 독식하지 않게)
@@ -243,10 +284,12 @@ def analyze(posts):
     summ = {'summary': '', 'reasons': {}}
     if stocks:
         try:
-            summ = _llm(CFG['model_summary'], SUMMARY_PROMPT.format(
-                sent=overall, kw=', '.join(f'{k}({v})' for k, v in top_kw), ents='\n'.join(ents_txt)), 2000)
+            r = _llm(CFG['model_summary'], SUMMARY_PROMPT.format(
+                sent=overall, kw=', '.join(f'{k}({v})' for k, v in top_kw), ents='\n'.join(ents_txt)), SUMMARY_SCHEMA, 3000)
+            summ = {'summary': (r.get('summary') or '').strip(),
+                    'reasons': {x.get('name', '').strip(): (x.get('reason') or '').strip() for x in r.get('reasons', [])}}
         except Exception as e:
-            log('요약 실패:', e)
+            log('요약 실패:', repr(e)[:200])
     for s in stocks:
         s['reason'] = summ.get('reasons', {}).get(s['name'], '')
         s.pop('posts'); s.pop('attn')
@@ -283,7 +326,7 @@ def render(raw, an, tops):
     tail = ['', '', f'Telegram: {CFG["channel_link"]}'] if CFG.get('channel_link') else []
 
     body1 = [f'<b>■ 시장 심리</b> {label(an["sentiment"])} ({an["sentiment"]:+d})',
-             f'- {h(an["summary"])}', '',
+             *([f'- {h(an["summary"])}'] if an.get('summary') else []), '',
              '<b>■ 주요 키워드</b>',
              '- ' + ' · '.join(f'{h(k)} {v}' for k, v in an['keywords']), '',
              '<b>■ 주목 종목</b>']
