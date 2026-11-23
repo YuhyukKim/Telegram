@@ -165,6 +165,8 @@ EXTRACT_PROMPT = """아래는 한국 주식 텔레그램 채널들의 오늘 게
     '엔비디아/NVIDIA/엔비' → NVDA처럼 반드시 하나로 정규화.
   - type: stock(상장주) | company(비상장) | crypto | index | etf
   - stance: 그 대상에 대한 글의 논조 (-100 ~ +100)
+- event: 글이 다루는 핵심 사건·이슈를 20자 이내 명사구로(예: '엔비디아 회계조사', '증시안정펀드 가동'). 같은 사건이면 채널이 달라도 같은 표현을 쓴다. 특정 사건이 없으면 빈 문자열.
+- kind: fact(공시·수치·확정 보도) | view(의견·해석·전망) | rumor(미확인·추측·찌라시).
 - keywords: 글의 핵심 주제 키워드 최대 4개 (예: AI, 금리, 연준, 반도체, HBM, 환율, 유가, IPO). entities의 name도 같은 표기로 포함 가능.
   일반어(시장, 주식, 증시, 오늘)는 제외.
 
@@ -193,6 +195,7 @@ emit 도구로 다음을 제출하라.
 EXTRACT_SCHEMA = {'type': 'object', 'required': ['rows'], 'properties': {'rows': {'type': 'array', 'items': {
     'type': 'object', 'required': ['i', 'sent', 'entities', 'keywords'], 'properties': {
         'i': {'type': 'integer'}, 'sent': {'type': 'integer'},
+        'event': {'type': 'string'}, 'kind': {'type': 'string', 'enum': ['fact', 'view', 'rumor']},
         'entities': {'type': 'array', 'items': {'type': 'object', 'required': ['name', 'type', 'stance'], 'properties': {
             'name': {'type': 'string'}, 'type': {'type': 'string', 'enum': ['stock', 'company', 'crypto', 'index', 'etf']},
             'stance': {'type': 'integer'},
@@ -264,7 +267,97 @@ def _clean(row):
             ents.append(dict(name=e['name'], type=e.get('type'), stance=_num(e.get('stance')),
                              fact=str(e.get('fact') or '').strip()[:80]))
     kws = [k for k in (row.get('keywords') or []) if isinstance(k, str)]
-    return dict(i=row.get('i'), sent=_num(row.get('sent')), entities=ents, keywords=kws)
+    kind = row.get('kind') if row.get('kind') in ('fact', 'view', 'rumor') else 'view'
+    return dict(i=row.get('i'), sent=_num(row.get('sent')), entities=ents, keywords=kws,
+                event=str(row.get('event') or '').strip()[:40], kind=kind)
+
+# ───────────────────────── Even Research 집계 방식 ─────────────────────────
+METHOD = dict(
+    kind_weight=dict(fact=1.0, view=0.7, rumor=0.4),   # 사실·의견·미확인 신뢰도 가중
+    reach_clip=(0.3, 3.0),                             # 채널 평소 대비 도달 배율 범위
+    spread_bonus=0.5,                                  # 같은 사건이 여러 채널로 퍼질 때 가산 (ln 채널수 × 값)
+    neutral_band=15,                                   # 긍정·부정 판정 밴드(±)
+    shrink_k=2.0,                                      # 종목 점수 수축 강도(중앙 이슈 가중치의 몇 배)
+    consensus=(25, 45),                                # 표준편차 기준 합의/엇갈림/양극화
+    stock_delta_min=10,                                # 종목 점수 변화 표시 최소폭
+)
+
+
+def _med(v):
+    v = sorted(v); n = len(v)
+    return 0 if not n else (v[n // 2] if n % 2 else (v[n // 2 - 1] + v[n // 2]) / 2)
+
+
+def _evkey(ev):
+    k = re.sub(r'[^0-9A-Za-z가-힣]', '', (ev or '').lower())
+    return k if len(k) >= 3 else ''
+
+
+def aggregate(posts, ext, cfg=None, top_kw=5):
+    """게시글별 추출값 → 이슈(사건) 단위 집계.
+    ① 가중치 = (1+ln(1+인기도)) × 채널 평소 대비 도달^0.5 × 정보성격(사실/의견/미확인)
+    ② 같은 사건(event)은 1개 이슈로 묶어 1회만 반영 (채널 수 ln만큼 소폭 가산)
+    ③ 시장 심리 = 이슈 가중평균 + 긍정/부정 비중 + 합의도(표준편차)
+    ④ 종목 점수 = 이슈 가중평균을 0 쪽으로 수축(Σw/(Σw+k)) — 소수 글로 극단 점수가 나오는 것 방지"""
+    M = {**METHOD, **(cfg or {})}
+    by_ch = defaultdict(list)
+    for p in posts:
+        by_ch[p['channel_id']].append(p['views'])
+    med = {c: _med(v) for c, v in by_ch.items() if len(v) >= 3 and _med(v) > 0}
+    lo, hi = M['reach_clip']
+    w = {}
+    for i, row in ext.items():
+        p = posts[i]
+        rel = p['views'] / med[p['channel_id']] if p['channel_id'] in med else 1.0
+        w[i] = (1 + math.log1p(popularity(p))) * (min(max(rel, lo), hi) ** 0.5) * M['kind_weight'].get(row.get('kind'), M['kind_weight']['view'])
+
+    groups = {}
+    for i, row in ext.items():
+        ev = _evkey(row.get('event'))
+        groups.setdefault(('e', ev) if ev else ('p', i), []).append(i)
+    cl = []
+    for g in groups.values():
+        sw = sum(w[i] for i in g)
+        chs = {posts[i]['channel_id'] for i in g}
+        cl.append(dict(idx=g, w=max(w[i] for i in g) * (1 + M['spread_bonus'] * math.log(len(chs))),
+                       sent=sum(ext[i]['sent'] * w[i] for i in g) / sw if sw else 0))
+    tw = sum(c['w'] for c in cl) or 1
+    S = sum(c['w'] * c['sent'] for c in cl) / tw
+    band = M['neutral_band']
+    pos = sum(c['w'] for c in cl if c['sent'] >= band) / tw
+    neg = sum(c['w'] for c in cl if c['sent'] <= -band) / tw
+    sd = math.sqrt(sum(c['w'] * (c['sent'] - S) ** 2 for c in cl) / tw)
+    cons = '합의' if sd < M['consensus'][0] else '의견 엇갈림' if sd < M['consensus'][1] else '양극화'
+
+    kw = Counter()
+    for row in ext.values():
+        kw.update({k.strip() for k in row.get('keywords', []) if k.strip()})
+
+    ent = defaultdict(lambda: dict(ws=0.0, w=0.0, ncl=0, n=0, posts=[], facts=[]))
+    for c in cl:
+        per = defaultdict(lambda: dict(ws=0.0, w=0.0, posts=[], facts=[]))
+        for i in c['idx']:
+            for e in ext[i].get('entities', []):
+                if e.get('type') not in ('stock', 'company', 'crypto', 'etf'):
+                    continue
+                d = per[e['name'].strip()]
+                d['ws'] += e.get('stance', 0) * w[i]; d['w'] += w[i]; d['posts'].append(i)
+                if e.get('fact'):
+                    d['facts'].append((w[i], e['fact']))
+        for name, d in per.items():
+            t = ent[name]
+            t['ws'] += c['w'] * d['ws'] / d['w']; t['w'] += c['w']; t['ncl'] += 1
+            t['n'] += len(d['posts']); t['posts'] += d['posts']; t['facts'] += d['facts']
+    kmed = _med([c['w'] for c in cl]) or 1
+    stocks = []
+    for name, d in ent.items():
+        sc = round(d['ws'] / (d['w'] + M['shrink_k'] * kmed) / 5) * 5
+        attn = d['ncl'] * (0.5 + abs(sc) / 100) * (0.6 if d['ncl'] == 1 else 1)
+        stocks.append(dict(name=name, n=d['n'], issues=d['ncl'], score=int(sc), attn=attn, posts=d['posts'], facts=d['facts']))
+    return dict(sentiment=round(S), keywords=kw.most_common(top_kw),
+                breadth=dict(pos=round(pos * 100), neg=round(neg * 100), neu=100 - round(pos * 100) - round(neg * 100),
+                             consensus=cons, issues=len(cl), spread=round(sd)),
+                stocks=sorted(stocks, key=lambda x: x['attn'], reverse=True))
 
 
 def analyze(posts):
@@ -281,29 +374,9 @@ def analyze(posts):
                 ext[i] = _clean(row)
         log(f'추출 {min(s + CFG["batch_size"], len(posts))}/{len(posts)}')
 
-    # 가중치: 인기도의 로그 (조회수 큰 채널이 독식하지 않게)
-    w = {i: math.log1p(popularity(p)) + 1 for i, p in enumerate(posts)}
-    sw = sum(w[i] for i in ext) or 1
-    overall = round(sum(ext[i].get('sent', 0) * w[i] for i in ext) / sw)
-
-    kw = Counter()
-    ent = defaultdict(lambda: dict(n=0, ws=0.0, w=0.0, posts=[]))
-    for i, row in ext.items():
-        kw.update({k.strip() for k in row.get('keywords', []) if k.strip()})
-        for e in row.get('entities', []):
-            if e.get('type') not in ('stock', 'company', 'crypto', 'etf'):
-                continue
-            d = ent[e['name'].strip()]
-            d['n'] += 1; d['ws'] += e.get('stance', 0) * w[i]; d['w'] += w[i]; d['posts'].append(i)
-            if e.get('fact'):
-                d.setdefault('facts', []).append((w[i], e['fact']))
-    top_kw = kw.most_common(CFG['top_keywords'])
-    # 주목도 = 언급 게시글 수 × (0.5 + |논조|/100)
-    stocks = []
-    for name, d in ent.items():
-        sc = round(d['ws'] / d['w'] / 5) * 5 if d['w'] else 0
-        stocks.append(dict(name=name, n=d['n'], score=int(sc), attn=d['n'] * (0.5 + abs(sc) / 100), posts=d['posts'], facts=d.get('facts', [])))
-    stocks = sorted(stocks, key=lambda x: x['attn'], reverse=True)[:CFG['top_stocks']]
+    agg = aggregate(posts, ext, CFG.get('method'), CFG['top_keywords'])
+    overall, top_kw = agg['sentiment'], agg['keywords']
+    stocks = agg['stocks'][:CFG['top_stocks']]
 
     ents_txt = []
     for s in stocks:
@@ -317,7 +390,7 @@ def analyze(posts):
             ex = '[종목 직접 사실] ' + ' / '.join(facts)
         else:
             ex = '[직접 사실 없음] ' + ' / '.join(posts[i]['text'][:160].replace('\n', ' ') for i in sample[:2])
-        ents_txt.append(f'- {s["name"]} | {s["n"]}건 | {s["score"]:+d} | {ex}')
+        ents_txt.append(f'- {s["name"]} | 이슈 {s["issues"]}건 | {s["score"]:+d} | {ex}')
     summ = {'summary': '', 'reasons': {}}
     if stocks:
         try:
@@ -330,7 +403,8 @@ def analyze(posts):
     for s in stocks:
         s['reason'] = summ.get('reasons', {}).get(s['name'], '')
         s.pop('posts'); s.pop('attn'); s.pop('facts', None)
-    return dict(sentiment=overall, summary=summ.get('summary', ''), keywords=top_kw, stocks=stocks, n_analyzed=len(ext))
+    return dict(sentiment=overall, summary=summ.get('summary', ''), keywords=top_kw, stocks=stocks, n_analyzed=len(ext),
+                breadth=agg['breadth'])
 
 
 # ───────────────────────── 4. 리포트 작성·발송 ─────────────────────────
@@ -362,13 +436,19 @@ def render(raw, an, tops):
                 f'- {raw["channels"]}개 채널 · 게시글 {len(raw["posts"]):,}개', '', '']
     tail = ['', '', f'Telegram: {CFG["channel_link"]}'] if CFG.get('channel_link') else []
 
-    body1 = [f'<b>■ 시장 심리</b> {label(an["sentiment"])} ({an["sentiment"]:+d})',
+    ps = an.get('prev_sentiment')
+    dtxt = f' · 전회 대비 {an["sentiment"] - ps:+d}' if ps is not None and abs(an['sentiment'] - ps) >= 3 else ''
+    br = an.get('breadth')
+    btxt = [f'- 긍정 {br["pos"]}% · 중립 {br["neu"]}% · 부정 {br["neg"]}% / {br["consensus"]}'] if br else []
+    body1 = [f'<b>■ 시장 심리</b> {label(an["sentiment"])} ({an["sentiment"]:+d}){dtxt}', *btxt,
              *([f'- {h(an["summary"])}'] if an.get('summary') else []), '',
              '<b>■ 주요 키워드</b>',
              '- ' + ' · '.join(f'{h(k)} {v}' for k, v in an['keywords']), '',
              '<b>■ 주목 종목</b>']
     for s in an['stocks']:
-        body1.append(f'{"▲" if s["score"] >= 0 else "▼"} <b>{h(s["name"])}</b> {s["score"]:+d}')
+        dl = s.get('delta')
+        dtx = f' ({"↑" if dl > 0 else "↓"}{abs(dl)})' if dl is not None and abs(dl) >= METHOD.get('stock_delta_min', 10) else ''
+        body1.append(f'{"▲" if s["score"] >= 0 else "▼"} <b>{h(s["name"])}</b> {s["score"]:+d}{dtx}')
         if s['reason']:
             body1.append(h(s['reason']))
 
@@ -396,6 +476,35 @@ def send_msgs(msgs):
         r.raise_for_status()
 
 
+HISTORY = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'history.json')
+
+
+def _hist():
+    try:
+        return json.load(open(HISTORY, encoding='utf-8'))
+    except Exception:
+        return []
+
+
+def _apply_prev(an):
+    """직전 회차 대비 변화(심리·종목 점수)를 분석 결과에 붙인다."""
+    h = _hist()
+    if not h:
+        return
+    prev = h[-1]
+    an['prev_sentiment'] = prev.get('sentiment')
+    for st in an['stocks']:
+        if st['name'] in prev.get('stocks', {}):
+            st['delta'] = st['score'] - prev['stocks'][st['name']]
+
+
+def _save_hist(an, now):
+    h = _hist()
+    h.append(dict(t=now.isoformat(timespec='minutes'), sentiment=an['sentiment'],
+                  stocks={st['name']: st['score'] for st in an['stocks']}))
+    json.dump(h[-30:], open(HISTORY, 'w', encoding='utf-8'), ensure_ascii=False)
+
+
 def run(dry=False, force=False):
     now = dt.datetime.now(KST)
     slot = now.strftime('%Y%m%d_%H')
@@ -406,6 +515,7 @@ def run(dry=False, force=False):
     if not raw['posts']:
         log('오늘 게시글이 없어 종료'); return
     an = analyze(raw['posts'])
+    _apply_prev(an)
     tops = top_posts(raw['posts'])
     json.dump(dict(analysis=an, top_posts=tops), open(os.path.join(DATA, now.strftime('%Y%m%d_%H%M') + '_report.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
     msgs = render(raw, an, tops)
@@ -413,6 +523,7 @@ def run(dry=False, force=False):
         print('\n\n──────────\n\n'.join(msgs)); return
     send_msgs(msgs)
     json.dump(dict(last=slot), open(SENT, 'w'))
+    _save_hist(an, now)
     log('발송 완료', slot)
 
 

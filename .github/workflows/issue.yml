@@ -33,4 +33,4 @@ jobs:
         run: python issue_bot/issue.py run $([ "$LIVE" = "true" ] || echo --dry)
       - name: 상태 커밋
         if: always() && env.LIVE == 'true'
-        run: scripts/commit_state.sh issue_bot/sent.json
+        run: scripts/commit_state.sh issue_bot/sent.json issue_bot/history.json

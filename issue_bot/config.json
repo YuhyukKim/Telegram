@@ -11,5 +11,10 @@
   "weight_forwards": 30,
   "weight_reactions": 10,
   "brand": "Even Research",
-  "channel_link": "https://t.me/evenresearch"
+  "channel_link": "https://t.me/evenresearch",
+  "method": {
+    "shrink_k": 2.0,
+    "spread_bonus": 0.5,
+    "neutral_band": 15
+  }
 }
