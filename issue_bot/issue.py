@@ -209,11 +209,13 @@ def _llm(model, prompt, schema, max_tokens=8000, tries=2):
     cli = anthropic.Anthropic(api_key=E['ANTHROPIC_API_KEY'], max_retries=3)
     tool = {'name': 'emit', 'description': '분석 결과를 구조화해 제출한다.', 'input_schema': schema}
     err = None
-    for k in range(tries):
+    forced = True   # 일부 모델(Sonnet 5.5 등)은 tool_choice 강제를 지원하지 않음 → auto로 전환
+    for k in range(tries + 1):
         try:
+            tc = {'type': 'tool', 'name': 'emit'} if forced else {'type': 'auto'}
+            pr = prompt if forced else prompt + '\n\n반드시 emit 도구를 호출해 결과를 제출하라.'
             r = cli.messages.create(model=model, max_tokens=max_tokens, tools=[tool],
-                                    tool_choice={'type': 'tool', 'name': 'emit'},
-                                    messages=[{'role': 'user', 'content': prompt}])
+                                    tool_choice=tc, messages=[{'role': 'user', 'content': pr}])
             if r.stop_reason == 'max_tokens':
                 raise ValueError('출력 길이 초과(max_tokens)')
             for b in r.content:
@@ -222,6 +224,8 @@ def _llm(model, prompt, schema, max_tokens=8000, tries=2):
             raise ValueError(f'도구 결과 없음 (stop_reason={r.stop_reason})')
         except Exception as e:
             err = e
+            if forced and 'tool_choice' in str(e):
+                forced = False; continue
             if k + 1 < tries:
                 log(f'재시도 {k + 1}: {repr(e)[:150]}')
     raise err
