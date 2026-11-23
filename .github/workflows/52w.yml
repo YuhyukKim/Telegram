@@ -25,6 +25,7 @@ jobs:
       KIS_APP_KEY: ${{ secrets.KIS_APP_KEY }}
       KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      DART_API_KEY: ${{ secrets.DART_API_KEY }}   # 선택: 한국 종목 개요 보강(없으면 네이버만 사용)
       BRIEF_MODEL: ${{ vars.BRIEF_MODEL || 'claude-haiku-5-5' }}
       # 예약 실행은 저장소 변수 LIVE=true일 때만 실제 발송, 수동 실행은 dry 체크 해제 시 실제 발송 (체크 시 --dry)
       LIVE: ${{ (github.event_name == 'workflow_dispatch' && !inputs.dry) || (github.event_name == 'schedule' && vars.LIVE == 'true') }}

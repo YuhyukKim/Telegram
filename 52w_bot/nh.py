@@ -312,12 +312,13 @@ def send(rundir, dry=False):
 
 
 # ───────────── Company Brief 자동 작성 (Claude API, 기본 Haiku 5.5) ─────────────
-BRIEF_PROMPT = """너는 증권사 리서치센터 애널리스트다. 아래 종목들의 영문 사업개요(summary)만 근거로 텔레그램 게시용 기업 브리프를 작성하라.
+BRIEF_PROMPT = """너는 증권사 리서치센터 애널리스트다. 아래 종목들의 사업개요(summary)만 근거로 텔레그램 게시용 기업 브리프를 작성하라.
 
 규칙
 - overview_ko: 정확히 3줄, 각 줄 35자 이내, 명사형 종결(마침표 없음).
   1줄: 회사 정체성(업종 내 위상·그룹·상장 형태). 2줄: 주요 사업·제품 '~ 영위'. 3줄: 실적을 좌우하는 변수 '~가 실적 변수'.
 - display_name: 한국 종목은 한글 종목명, 일본·미국 종목은 통용 영문명(Inc, Co Ltd, Corporation, Holdings 등 접미사 제거).
+- summary는 영문 사업개요이거나, 한국 종목은 [DART 사업보고서 사업의 개요]·[네이버 금융 기업개요] 발췌일 수 있다. 출처가 여럿이면 DART를 우선하고 네이버는 보조로 참고한다.
 - summary에 없는 수치·사실·전망은 쓰지 않는다. 추측 금지.
 
 예시
@@ -353,13 +354,26 @@ def brief(rundir):
     for p in todo:
         if p['market'] == 'kr' and not p.get('display_name'):
             p['display_name'] = kr_name(p['code']) or ''
+    # 한국 종목: 야후 영문 개요가 없거나 짧으면 DART 사업의 개요 + 네이버 기업개요로 보강
+    try:
+        import kr_profile
+        for p in todo:
+            if p['market'] == 'kr' and len((p.get('summary_en') or '').strip()) < 200:
+                fb = kr_profile.fallback_text(p['code'], E.get('DART_API_KEY'))
+                if fb:
+                    p['summary_en'] = ((p.get('summary_en') or '') + '\n' + fb).strip()
+                    print('개요 보강(DART/네이버):', p['sym'], len(fb), '자')
+                else:
+                    print('개요 보강 실패(원문 없음):', p['sym'])
+    except Exception as e:
+        print('개요 보강 오류:', repr(e)[:120])
     if 'ANTHROPIC_API_KEY' not in E:
         print('ANTHROPIC_API_KEY 없음 → 브리프 없이 발송')
     else:
         import anthropic
         items = [dict(sym=p['sym'], market=p['market'], name_en=p['name_en'], long_name=p.get('long_name'),
                       kr_name=p.get('display_name') or None, sector=p.get('sector'), industry=p.get('industry'),
-                      summary=(p.get('summary_en') or '')[:1500]) for p in todo]
+                      summary=(p.get('summary_en') or '')[:2200]) for p in todo]
         try:
             r = anthropic.Anthropic(api_key=E['ANTHROPIC_API_KEY']).messages.create(
                 model=E.get('BRIEF_MODEL', 'claude-haiku-5-5'), max_tokens=3000,
