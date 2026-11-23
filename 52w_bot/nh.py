@@ -53,7 +53,15 @@ def screen(m):
     q = Q('and', [Q('eq', ['region', c['region']]), Q('is-in', ['exchange', *c['ex']]), Q('gt', ['intradaymarketcap', c['mcap']])])
     rows, off = [], 0
     while True:
-        r = yf.screen(q, offset=off, size=250, sortField='intradaymarketcap', sortAsc=False)
+        r = None
+        for k in range(5):                       # 야후 스크리너 타임아웃·일시 오류 대비 재시도 (최대 5회, 점증 대기)
+            try:
+                r = yf.screen(q, offset=off, size=250, sortField='intradaymarketcap', sortAsc=False)
+                break
+            except Exception as e:
+                print(f'screen 재시도 {k + 1}/5 (offset {off}):', repr(e)[:120])
+                if k == 4: raise
+                time.sleep(5 * (k + 1))
         qs = r.get('quotes', [])
         rows += qs
         off += len(qs)
