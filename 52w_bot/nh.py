@@ -84,6 +84,9 @@ def build(markets):
         pinfo = yf.Ticker(c['probe']).info
         last_trade = qdate(pinfo['regularMarketTime'], c['tz'])
         meta = dict(market=m, session=str(last_trade), built_at=dt.datetime.now(ZoneInfo('Asia/Seoul')).isoformat(timespec='seconds'))
+        if m == 'us' and last_trade != sess and sess.weekday() >= 5 and 0 < (sess - last_trade).days <= 2:
+            print(f'us 주말 실행 → 직전 거래일 {last_trade} 종가 기준')   # 월요일 아침(KST) = 미국 일요일 → 금요일 세션
+            sess = last_trade
         if last_trade != sess:
             meta['status'] = f'휴장 (마지막 거래일 {last_trade}, 기준일 {sess})'
             json.dump(dict(meta=meta, posts=[]), open(os.path.join(out, 'posts.json'), 'w'), ensure_ascii=False, indent=1)
