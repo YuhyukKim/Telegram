@@ -297,7 +297,7 @@ def aggregate(posts, ext, cfg=None, top_kw=5):
     """게시글별 추출값 → 이슈(사건) 단위 집계.
     ① 가중치 = (1+ln(1+인기도)) × 채널 평소 대비 도달^0.5 × 정보성격(사실/의견/미확인)
     ② 같은 사건(event)은 1개 이슈로 묶어 1회만 반영 (채널 수 ln만큼 소폭 가산)
-    ③ 시장 심리 = 이슈 가중평균 + 긍정/부정 비중 + 합의도(표준편차)
+    ③ 텔레그램 분위기 = 이슈 가중평균 + 긍정/부정 비중 + 합의도(표준편차)
     ④ 종목 점수 = 이슈 가중평균을 0 쪽으로 수축(Σw/(Σw+k)) — 소수 글로 극단 점수가 나오는 것 방지"""
     M = {**METHOD, **(cfg or {})}
     by_ch = defaultdict(list)
@@ -440,7 +440,7 @@ def render(raw, an, tops):
     dtxt = f' · 전회 대비 {an["sentiment"] - ps:+d}' if ps is not None and abs(an['sentiment'] - ps) >= 3 else ''
     br = an.get('breadth')
     btxt = [f'- 긍정 {br["pos"]}% · 중립 {br["neu"]}% · 부정 {br["neg"]}% / {br["consensus"]}'] if br else []
-    body1 = [f'<b>■ 시장 심리</b> {label(an["sentiment"])} ({an["sentiment"]:+d}){dtxt}', *btxt,
+    body1 = [f'<b>■ 텔레그램 분위기</b> {label(an["sentiment"])} ({an["sentiment"]:+d}){dtxt}', *btxt,
              *([f'- {h(an["summary"])}'] if an.get('summary') else []), '',
              '<b>■ 주요 키워드</b>',
              '- ' + ' · '.join(f'{h(k)} {v}' for k, v in an['keywords']), '',
