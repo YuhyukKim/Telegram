@@ -244,6 +244,25 @@ def _extract(chunk, offset, lim):
         return _extract(chunk[:h], offset, lim) + _extract(chunk[h:], offset + h, lim)
 
 
+def _num(v, lo=-100, hi=100):
+    """모델이 숫자 대신 리스트·문자열을 돌려줘도 안전하게 숫자로 변환."""
+    if isinstance(v, (list, tuple)):
+        v = v[0] if v else 0
+    try:
+        return max(lo, min(hi, float(v)))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _clean(row):
+    ents = []
+    for e in row.get('entities') or []:
+        if isinstance(e, dict) and isinstance(e.get('name'), str) and e['name'].strip():
+            ents.append(dict(name=e['name'], type=e.get('type'), stance=_num(e.get('stance'))))
+    kws = [k for k in (row.get('keywords') or []) if isinstance(k, str)]
+    return dict(i=row.get('i'), sent=_num(row.get('sent')), entities=ents, keywords=kws)
+
+
 def analyze(posts):
     lim = CFG['max_chars_per_post']
     ext = {}
@@ -255,7 +274,7 @@ def analyze(posts):
             except (KeyError, TypeError, ValueError):
                 continue
             if 0 <= i < len(posts):
-                ext[i] = row
+                ext[i] = _clean(row)
         log(f'추출 {min(s + CFG["batch_size"], len(posts))}/{len(posts)}')
 
     # 가중치: 인기도의 로그 (조회수 큰 채널이 독식하지 않게)
