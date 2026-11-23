@@ -111,9 +111,16 @@ def build(markets):
             full = tk.history(period='max', auto_adjust=False).dropna(subset=['Open', 'High', 'Low', 'Close'])
             if len(full) < 241: continue                          # 상장 1년 미만 제외
             full.index = full.index.tz_localize(None)
+            full = full[(full[['Open', 'High', 'Low', 'Close']] > 0).all(axis=1)]     # 0·결측 봉 제거
+            fixed_chg = None
             if full.index[-1].date() < sess:                       # 당일 봉 누락 시 시세로 보정
-                full.loc[pd.Timestamp(sess)] = [x.get('regularMarketOpen'), x.get('regularMarketDayHigh'), x.get('regularMarketDayLow'),
-                    x.get('regularMarketPrice'), x.get('regularMarketPrice'), x.get('regularMarketVolume')] + [0] * (full.shape[1] - 6)
+                prev_c = float(full['Close'].iloc[-1])
+                c_ = x.get('regularMarketPrice') or prev_c
+                o_ = x.get('regularMarketOpen') or prev_c
+                h_ = max(x.get('regularMarketDayHigh') or 0, o_, c_)
+                l_ = min(v for v in (x.get('regularMarketDayLow'), o_, c_) if v and v > 0)   # 시세 Low가 0/None이면 제외
+                full.loc[pd.Timestamp(sess)] = [o_, h_, l_, c_, c_, x.get('regularMarketVolume') or 0] + [0] * (full.shape[1] - 6)
+                fixed_chg = (c_ / prev_c - 1) * 100
             if full.index[-1].date() != sess: continue
             isnew, streak = streak_and_flags(full['High'])
             if not isnew: continue
@@ -125,14 +132,29 @@ def build(markets):
                 sym=s, code=s.split('.')[0], exchange=EXNAME.get(x.get('exchange'), x.get('exchange')), market=m,
                 name_en=info.get('shortName') or x.get('shortName'), long_name=info.get('longName'),
                 display_name='', overview_ko=[],
-                price=float(last.Close), chg=float(x.get('regularMarketChangePercent') or 0), day_high=float(last.High),
+                price=float(last.Close),
+                chg=float(fixed_chg if fixed_chg is not None else (x.get('regularMarketChangePercent') or (last.Close / full['Close'].iloc[-2] - 1) * 100)),
+                day_high=float(last.High),
                 h52=float(full['High'].iloc[-252:].max()), streak=streak, ath=ath,
                 mcap=float(x.get('marketCap') or info.get('marketCap') or 0), turnover=float(last.Close * last.Volume),
                 cur=info.get('currency') or c['cur'], sector=info.get('sector'), industry=info.get('industry'),
                 summary_en=info.get('longBusinessSummary', '')))
             full.iloc[-252:].to_csv(os.path.join(out, f"{s}.csv"))
         meta['status'] = f'{len(posts)}종목'
-        json.dump(dict(meta=meta, posts=posts), open(os.path.join(out, 'posts.json'), 'w'), ensure_ascii=False, indent=1)
+        pj = os.path.join(out, 'posts.json')
+        if os.path.exists(pj):     # 같은 날 재실행: 이미 발송한 종목의 message_id·개요를 이어받아 중복 발송 방지
+            try:
+                old = {q['sym']: q for q in json.load(open(pj, encoding='utf-8')).get('posts', [])}
+                for q in posts:
+                    o = old.get(q['sym'])
+                    if o:
+                        for k in ('message_id', 'caption'):
+                            if o.get(k): q[k] = o[k]
+                        for k in ('display_name', 'overview_ko'):
+                            if o.get(k) and not q.get(k): q[k] = o[k]
+            except Exception as e:
+                print('이전 posts.json 병합 실패:', repr(e)[:100])
+        json.dump(dict(meta=meta, posts=posts), open(pj, 'w'), ensure_ascii=False, indent=1)
         print(m, sess, [p['sym'] for p in posts], '->', out)
 
 
@@ -210,6 +232,10 @@ def chart(p, csv, out, asof):
     FAM = [cjk, 'DejaVu Sans']
     matplotlib.rcParams['font.family'] = FAM
     x = pd.read_csv(csv, index_col=0, parse_dates=True)
+    bad = ~(x[['Open', 'High', 'Low', 'Close']] > 0).all(axis=1)       # 0·결측 값이 있는 봉은 종가로 대체
+    for col in ('Open', 'High', 'Low'):
+        x.loc[bad, col] = x.loc[bad, 'Close']
+    x = x[x['Close'] > 0]
     dec = 0 if p['cur'] in ('KRW', 'JPY') else 2
     h52, last, chg = x['High'].max(), x['Close'].iloc[-1], p['chg']
     UP, DN = '#16a34a', '#dc2626'
