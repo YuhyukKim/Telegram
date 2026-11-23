@@ -111,16 +111,17 @@ def build(markets):
             full = tk.history(period='max', auto_adjust=False).dropna(subset=['Open', 'High', 'Low', 'Close'])
             if len(full) < 241: continue                          # 상장 1년 미만 제외
             full.index = full.index.tz_localize(None)
-            full = full[(full[['Open', 'High', 'Low', 'Close']] > 0).all(axis=1)]     # 0·결측 봉 제거
+            full = full[(full[['Open', 'High', 'Low', 'Close']] > 0).all(axis=1)]     # 0·결측 봉 제거(야후 당일 봉 Open=0 등)
             fixed_chg = None
             if full.index[-1].date() < sess:                       # 당일 봉 누락 시 시세로 보정
                 prev_c = float(full['Close'].iloc[-1])
-                c_ = x.get('regularMarketPrice') or prev_c
-                o_ = x.get('regularMarketOpen') or prev_c
+                pc_ = x.get('regularMarketPreviousClose') or prev_c       # 시세의 전일 종가(이력이 부실한 종목 대비)
+                c_ = x.get('regularMarketPrice') or pc_
+                o_ = x.get('regularMarketOpen') or pc_                    # 시가가 0/None이면 전일 종가로 대체
                 h_ = max(x.get('regularMarketDayHigh') or 0, o_, c_)
                 l_ = min(v for v in (x.get('regularMarketDayLow'), o_, c_) if v and v > 0)   # 시세 Low가 0/None이면 제외
                 full.loc[pd.Timestamp(sess)] = [o_, h_, l_, c_, c_, x.get('regularMarketVolume') or 0] + [0] * (full.shape[1] - 6)
-                fixed_chg = (c_ / prev_c - 1) * 100
+                fixed_chg = x.get('regularMarketChangePercent') or (c_ / pc_ - 1) * 100
             if full.index[-1].date() != sess: continue
             isnew, streak = streak_and_flags(full['High'])
             if not isnew: continue
