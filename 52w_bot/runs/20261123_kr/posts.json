@@ -1,0 +1,84 @@
+{
+ "meta": {
+  "market": "kr",
+  "session": "2026-11-23",
+  "built_at": "2026-11-23T16:28:38+09:00",
+  "status": "3종목"
+ },
+ "posts": [
+  {
+   "sym": "089860.KS",
+   "code": "089860",
+   "exchange": "KOSPI",
+   "market": "kr",
+   "name_en": "LOTTE rental",
+   "long_name": "LOTTE rental co.,ltd.",
+   "display_name": "롯데렌탈",
+   "overview_ko": [
+    "렌탈 전문 기업, TPG Inc. 자회사",
+    "가전·자동차·사무기기 렌탈을 한국·태국·베트남서 영위",
+    "렌탈 사업 확장 추이가 실적 변수"
+   ],
+   "price": 58600.0,
+   "chg": 0.0,
+   "day_high": 58700.0,
+   "h52": 58700.0,
+   "streak": 15,
+   "ath": false,
+   "mcap": 2127730180096.0,
+   "turnover": 22196918200.0,
+   "cur": "KRW",
+   "sector": "Industrials",
+   "industry": "Rental & Leasing Services",
+   "summary_en": "LOTTE rental co.,ltd. provides rental services in South Korea, Thailand, and Vietnam. It rents various household items, cars, office machines, and equipment. The company was formerly known as KT Rental Co., Ltd. and changed its name to LOTTE rental co.,ltd. on June 24, 2015. LOTTE rental co.,ltd. was founded in 1986 and is headquartered in Anyang-si, South Korea. As of October 30, 2026, LOTTE rental co.,ltd. operates as a subsidiary of TPG Inc.."
+  },
+  {
+   "sym": "489460.KQ",
+   "code": "489460",
+   "exchange": "KOSDAQ",
+   "market": "kr",
+   "name_en": "BIOBIJOU",
+   "long_name": "BIOBIJOU Co.,Ltd.",
+   "display_name": "바이오비쥬",
+   "overview_ko": [
+    "스킨부스터·필러 제조사, CHUNGDAMGLOBAL 자회사",
+    "스킨부스터·히알루론산 필러·보툴리눔 톡신 제품 영위",
+    "해외 수출 확대 추이가 실적 변수"
+   ],
+   "price": 16450.0,
+   "chg": -1.022864,
+   "day_high": 16620.0,
+   "h52": 16620.0,
+   "streak": 1,
+   "ath": false,
+   "mcap": 242691571712.0,
+   "turnover": 1576107400.0,
+   "cur": "KRW",
+   "sector": "Healthcare",
+   "industry": "Medical Instruments & Supplies",
+   "summary_en": "BIOBIJOU Co.,Ltd. engages in the research, development, manufacturing, and sale of skin booster and filler products in South Korea. It offers cosmetic products which includes skin boosters which is used in treatment to improve skin condition using microneedle therapy system; medical devices include hyaluronic acid dermal fillers under the COLENA PREMIUM and CANDORLOV brand name; and pharmaceuticals, such as include botulinum toxin. It also exports its products to Iraq, the Dominican Republic, Turkey, China, Vietnam, Hong Kong, Russia, Malaysia, the United Kingdom, CIS, and Colombia. The company was founded in 2018 and is based in Hanam-si, South Korea. BIOBIJOU Co.,Ltd. is a subsidiary of CHUNGDAMGLOBAL Co., Ltd."
+  },
+  {
+   "sym": "069510.KQ",
+   "code": "069510",
+   "exchange": "KOSDAQ",
+   "market": "kr",
+   "name_en": "ESTec",
+   "long_name": "ESTec Corporation",
+   "display_name": "에스텍",
+   "overview_ko": [],
+   "price": 23900.0,
+   "chg": -0.20876828,
+   "day_high": 23950.0,
+   "h52": 23950.0,
+   "streak": 9,
+   "ath": true,
+   "mcap": 200998993920.0,
+   "turnover": 3305107100.0,
+   "cur": "KRW",
+   "sector": null,
+   "industry": null,
+   "summary_en": ""
+  }
+ ]
+}
