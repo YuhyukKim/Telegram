@@ -169,6 +169,7 @@ EXTRACT_PROMPT = """아래는 한국 주식 텔레그램 채널들의 오늘 게
   일반어(시장, 주식, 증시, 오늘)는 제외.
 
 출력: emit 도구의 rows에 게시글마다 1건씩 담아 제출한다. i는 게시글 태그의 i 값 그대로.
+entities의 fact에는 그 게시글이 해당 종목에 대해 직접 말하는 구체적 사실(수치·이벤트)만 40자 이내로 쓴다. 시장 전체 이야기를 종목 사실로 옮기지 않는다.
 
 게시글:
 """
@@ -184,7 +185,8 @@ emit 도구로 다음을 제출하라.
 - summary: 오늘 시장 분위기를 만든 핵심 원인 2~3가지를 한 문장으로 (70자 이내, 명사형 종결 '~확산', '~부각' 등)
 - reasons: 주목 종목마다 {{name, reason}} 1건. name은 위 주목 종목 이름을 그대로 쓰고,
   reason은 논조의 근거가 된 구체적 사실 (수치·이벤트 중심, 45자 이내, 쉼표로 2~3개 사실 나열 가능).
-- 발췌에 없는 사실은 쓰지 않는다. 추측·전망 표현 금지.
+- reason은 해당 종목 줄의 [종목 직접 사실]에서만 고른다. 시장 전체·다른 종목 이야기를 그 종목의 근거로 옮겨 쓰지 않는다.
+  [직접 사실 없음]이면 reason은 빈 문자열로 둔다. 발췌에 없는 사실은 쓰지 않는다. 추측·전망 표현 금지.
 """
 
 
@@ -193,7 +195,8 @@ EXTRACT_SCHEMA = {'type': 'object', 'required': ['rows'], 'properties': {'rows':
         'i': {'type': 'integer'}, 'sent': {'type': 'integer'},
         'entities': {'type': 'array', 'items': {'type': 'object', 'required': ['name', 'type', 'stance'], 'properties': {
             'name': {'type': 'string'}, 'type': {'type': 'string', 'enum': ['stock', 'company', 'crypto', 'index', 'etf']},
-            'stance': {'type': 'integer'}}}},
+            'stance': {'type': 'integer'},
+            'fact': {'type': 'string', 'description': '이 게시글이 해당 종목에 대해 직접 말하는 구체적 사실(수치·이벤트), 40자 이내. 종목에 대한 직접 언급이 없으면 빈 문자열'}}}},
         'keywords': {'type': 'array', 'items': {'type': 'string'}}}}}}}
 SUMMARY_SCHEMA = {'type': 'object', 'required': ['summary', 'reasons'], 'properties': {
     'summary': {'type': 'string'},
@@ -258,7 +261,8 @@ def _clean(row):
     ents = []
     for e in row.get('entities') or []:
         if isinstance(e, dict) and isinstance(e.get('name'), str) and e['name'].strip():
-            ents.append(dict(name=e['name'], type=e.get('type'), stance=_num(e.get('stance'))))
+            ents.append(dict(name=e['name'], type=e.get('type'), stance=_num(e.get('stance')),
+                             fact=str(e.get('fact') or '').strip()[:80]))
     kws = [k for k in (row.get('keywords') or []) if isinstance(k, str)]
     return dict(i=row.get('i'), sent=_num(row.get('sent')), entities=ents, keywords=kws)
 
@@ -291,18 +295,28 @@ def analyze(posts):
                 continue
             d = ent[e['name'].strip()]
             d['n'] += 1; d['ws'] += e.get('stance', 0) * w[i]; d['w'] += w[i]; d['posts'].append(i)
+            if e.get('fact'):
+                d.setdefault('facts', []).append((w[i], e['fact']))
     top_kw = kw.most_common(CFG['top_keywords'])
     # 주목도 = 언급 게시글 수 × (0.5 + |논조|/100)
     stocks = []
     for name, d in ent.items():
         sc = round(d['ws'] / d['w'] / 5) * 5 if d['w'] else 0
-        stocks.append(dict(name=name, n=d['n'], score=int(sc), attn=d['n'] * (0.5 + abs(sc) / 100), posts=d['posts']))
+        stocks.append(dict(name=name, n=d['n'], score=int(sc), attn=d['n'] * (0.5 + abs(sc) / 100), posts=d['posts'], facts=d.get('facts', [])))
     stocks = sorted(stocks, key=lambda x: x['attn'], reverse=True)[:CFG['top_stocks']]
 
     ents_txt = []
     for s in stocks:
         sample = sorted(s['posts'], key=lambda i: popularity(posts[i]), reverse=True)[:4]
-        ex = ' / '.join(posts[i]['text'][:220].replace('\n', ' ') for i in sample)
+        facts, seen = [], set()
+        for _, f in sorted(s['facts'], key=lambda t: t[0], reverse=True):
+            if f not in seen:
+                seen.add(f); facts.append(f)
+            if len(facts) >= 5: break
+        if facts:
+            ex = '[종목 직접 사실] ' + ' / '.join(facts)
+        else:
+            ex = '[직접 사실 없음] ' + ' / '.join(posts[i]['text'][:160].replace('\n', ' ') for i in sample[:2])
         ents_txt.append(f'- {s["name"]} | {s["n"]}건 | {s["score"]:+d} | {ex}')
     summ = {'summary': '', 'reasons': {}}
     if stocks:
@@ -315,7 +329,7 @@ def analyze(posts):
             log('요약 실패:', repr(e)[:200])
     for s in stocks:
         s['reason'] = summ.get('reasons', {}).get(s['name'], '')
-        s.pop('posts'); s.pop('attn')
+        s.pop('posts'); s.pop('attn'); s.pop('facts', None)
     return dict(sentiment=overall, summary=summ.get('summary', ''), keywords=top_kw, stocks=stocks, n_analyzed=len(ext))
 
 
