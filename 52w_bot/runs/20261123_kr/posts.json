@@ -2,7 +2,7 @@
  "meta": {
   "market": "kr",
   "session": "2026-11-23",
-  "built_at": "2026-11-23T16:28:38+09:00",
+  "built_at": "2026-11-23T16:48:20+09:00",
   "status": "3종목"
  },
  "posts": [
@@ -15,9 +15,9 @@
    "long_name": "LOTTE rental co.,ltd.",
    "display_name": "롯데렌탈",
    "overview_ko": [
-    "렌탈 전문 기업, TPG Inc. 자회사",
-    "가전·자동차·사무기기 렌탈을 한국·태국·베트남서 영위",
-    "렌탈 사업 확장 추이가 실적 변수"
+    "TPG 자회사, 한국 기반 렌탈 서비스 기업",
+    "한국·태국·베트남에서 생활용품·자동차 렌탈 영위",
+    "렌탈 자산 수요와 해외 사업이 실적 변수"
    ],
    "price": 58600.0,
    "chg": 0.0,
@@ -30,7 +30,9 @@
    "cur": "KRW",
    "sector": "Industrials",
    "industry": "Rental & Leasing Services",
-   "summary_en": "LOTTE rental co.,ltd. provides rental services in South Korea, Thailand, and Vietnam. It rents various household items, cars, office machines, and equipment. The company was formerly known as KT Rental Co., Ltd. and changed its name to LOTTE rental co.,ltd. on June 24, 2015. LOTTE rental co.,ltd. was founded in 1986 and is headquartered in Anyang-si, South Korea. As of October 30, 2026, LOTTE rental co.,ltd. operates as a subsidiary of TPG Inc.."
+   "summary_en": "LOTTE rental co.,ltd. provides rental services in South Korea, Thailand, and Vietnam. It rents various household items, cars, office machines, and equipment. The company was formerly known as KT Rental Co., Ltd. and changed its name to LOTTE rental co.,ltd. on June 24, 2015. LOTTE rental co.,ltd. was founded in 1986 and is headquartered in Anyang-si, South Korea. As of October 30, 2026, LOTTE rental co.,ltd. operates as a subsidiary of TPG Inc..",
+   "caption": "<b>롯데렌탈</b> <code>089860</code>\n🇰🇷 KOSPI  |  58,600원  (+0.0%)\n\n<b>‼️52주 신고가 15거래일 연속</b>\n\n업종 : 산업재 <i>Industrials</i>\n섹터 : 렌탈·리스 <i>Rental &amp; Leasing Services</i>\n시가총액 : 2.1조원\n거래대금 : 222억원\n\n<b>[Company Brief]</b>\n· TPG 자회사, 한국 기반 렌탈 서비스 기업\n· 한국·태국·베트남에서 생활용품·자동차 렌탈 영위\n· 렌탈 자산 수요와 해외 사업이 실적 변수\n\n\nTelegram: https://t.me/evenresearch\n\n#52주신고가 #롯데렌탈",
+   "message_id": 690
   },
   {
    "sym": "489460.KQ",
@@ -41,9 +43,9 @@
    "long_name": "BIOBIJOU Co.,Ltd.",
    "display_name": "바이오비쥬",
    "overview_ko": [
-    "스킨부스터·필러 제조사, CHUNGDAMGLOBAL 자회사",
-    "스킨부스터·히알루론산 필러·보툴리눔 톡신 제품 영위",
-    "해외 수출 확대 추이가 실적 변수"
+    "CHUNGDAMGLOBAL 자회사, 피부 시술 소재 제조사",
+    "스킨부스터·히알루론산 필러 등 제조·판매 영위",
+    "해외 수출 실적이 실적 변수"
    ],
    "price": 16450.0,
    "chg": -1.022864,
@@ -52,11 +54,13 @@
    "streak": 1,
    "ath": false,
    "mcap": 242691571712.0,
-   "turnover": 1576107400.0,
+   "turnover": 1589908950.0,
    "cur": "KRW",
    "sector": "Healthcare",
    "industry": "Medical Instruments & Supplies",
-   "summary_en": "BIOBIJOU Co.,Ltd. engages in the research, development, manufacturing, and sale of skin booster and filler products in South Korea. It offers cosmetic products which includes skin boosters which is used in treatment to improve skin condition using microneedle therapy system; medical devices include hyaluronic acid dermal fillers under the COLENA PREMIUM and CANDORLOV brand name; and pharmaceuticals, such as include botulinum toxin. It also exports its products to Iraq, the Dominican Republic, Turkey, China, Vietnam, Hong Kong, Russia, Malaysia, the United Kingdom, CIS, and Colombia. The company was founded in 2018 and is based in Hanam-si, South Korea. BIOBIJOU Co.,Ltd. is a subsidiary of CHUNGDAMGLOBAL Co., Ltd."
+   "summary_en": "BIOBIJOU Co.,Ltd. engages in the research, development, manufacturing, and sale of skin booster and filler products in South Korea. It offers cosmetic products which includes skin boosters which is used in treatment to improve skin condition using microneedle therapy system; medical devices include hyaluronic acid dermal fillers under the COLENA PREMIUM and CANDORLOV brand name; and pharmaceuticals, such as include botulinum toxin. It also exports its products to Iraq, the Dominican Republic, Turkey, China, Vietnam, Hong Kong, Russia, Malaysia, the United Kingdom, CIS, and Colombia. The company was founded in 2018 and is based in Hanam-si, South Korea. BIOBIJOU Co.,Ltd. is a subsidiary of CHUNGDAMGLOBAL Co., Ltd.",
+   "caption": "<b>바이오비쥬</b> <code>489460</code>\n🇰🇷 KOSDAQ  |  16,450원  (-1.0%)\n\n<b>‼️52주 신고가 첫 돌파</b>\n\n업종 : 헬스케어 <i>Healthcare</i>\n섹터 : 의료용품 <i>Medical Instruments &amp; Supplies</i>\n시가총액 : 2,427억원\n거래대금 : 16억원\n\n<b>[Company Brief]</b>\n· CHUNGDAMGLOBAL 자회사, 피부 시술 소재 제조사\n· 스킨부스터·히알루론산 필러 등 제조·판매 영위\n· 해외 수출 실적이 실적 변수\n\n\nTelegram: https://t.me/evenresearch\n\n#52주신고가 #바이오비쥬",
+   "message_id": 691
   },
   {
    "sym": "069510.KQ",
@@ -66,7 +70,11 @@
    "name_en": "ESTec",
    "long_name": "ESTec Corporation",
    "display_name": "에스텍",
-   "overview_ko": [],
+   "overview_ko": [
+    "코스닥 상장 기업, 사업 정보 확인 불가",
+    "사업 영위 내용 원자료 부재로 확인 불가",
+    "실적 변수 산출 근거 부재로 판단 보류"
+   ],
    "price": 23900.0,
    "chg": -0.20876828,
    "day_high": 23950.0,
@@ -74,11 +82,13 @@
    "streak": 9,
    "ath": true,
    "mcap": 200998993920.0,
-   "turnover": 3305107100.0,
+   "turnover": 3308835500.0,
    "cur": "KRW",
    "sector": null,
    "industry": null,
-   "summary_en": ""
+   "summary_en": "",
+   "caption": "<b>에스텍</b> <code>069510</code>\n🇰🇷 KOSDAQ  |  23,900원  (-0.2%)\n\n<b>‼️상장 이후 최고가 돌파 (9거래일 연속)</b>\n\n업종 : - <i>-</i>\n섹터 : - <i>-</i>\n시가총액 : 2,010억원\n거래대금 : 33억원\n\n<b>[Company Brief]</b>\n· 코스닥 상장 기업, 사업 정보 확인 불가\n· 사업 영위 내용 원자료 부재로 확인 불가\n· 실적 변수 산출 근거 부재로 판단 보류\n\n\nTelegram: https://t.me/evenresearch\n\n#52주신고가 #에스텍",
+   "message_id": 692
   }
  ]
 }
