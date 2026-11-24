@@ -170,7 +170,7 @@ def build():
         f"정규장 종가 {base:,.2f} · 야간 고가 {hi:,.2f} · 저가 {lo:,.2f}" if base else f"야간 고가 {hi:,.2f} · 저가 {lo:,.2f}",
         '', 'Telegram: https://t.me/evenresearch', '',
         '#야간선물 #KOSPI200'])
-    slot = f"{start:%Y%m%d}-{'close' if closed else now.strftime('%H')}"
+    slot = f"{start:%Y%m%d}-{'close' if closed else (os.environ.get('SLOT_HOUR') or now.strftime('%H'))}"
     json.dump({'slot': slot, 'image': 'out/night.png', 'caption': cap, 'n_points': len(pts)},
               open(os.path.join(OUT, 'latest.json'), 'w', encoding='utf-8'), ensure_ascii=False)
     print(cap); print('SLOT', slot, 'POINTS', len(pts))

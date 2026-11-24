@@ -1,7 +1,7 @@
 name: issue — 텔레그램 이슈 리포트
 on:
   schedule:
-    - cron: '47 23,5 * * *'   # KST 매일 08:47 · 14:47 (09시·15시 회차)
+    - cron: '47,57 23,5 * * *'   # KST 매일 08:47 · 14:47 (09시·15시 회차)
   workflow_dispatch:
     inputs:
       dry:
@@ -12,10 +12,27 @@ permissions:
   contents: write
 concurrency: { group: issue, cancel-in-progress: false }
 jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      skip: ${{ steps.g.outputs.skip }}
+      slot_hour: ${{ steps.g.outputs.slot_hour }}
+      slot_stamp: ${{ steps.g.outputs.slot_stamp }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: scripts }
+      - id: g
+        env: { SCHEDULE: '${{ github.event.schedule }}' }
+        run: python3 scripts/slot_guard.py --max-late 120
   run:
+    needs: guard
+    if: needs.guard.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
+      SLOT_HOUR: ${{ needs.guard.outputs.slot_hour }}
+      SLOT_STAMP: ${{ needs.guard.outputs.slot_stamp }}
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       TG_API_ID: ${{ secrets.TG_API_ID }}

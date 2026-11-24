@@ -1,8 +1,8 @@
 name: night — KOSPI200 야간선물
 on:
   schedule:
-    - cron: '3 12,15,18 * * 1-5'   # KST 21:03 · 00:03 · 03:03 (야간장 월 18:00 ~ 토 06:00)
-    - cron: '3 21 * * 1-5'         # KST 06:03 마감본
+    - cron: '3,13,23 12,15,18 * * 1-5'   # KST 21:03 · 00:03 · 03:03 (야간장 월 18:00 ~ 토 06:00)
+    - cron: '3,13,23 21 * * 1-5'         # KST 06:03 마감본
   workflow_dispatch:
     inputs:
       dry:
@@ -13,10 +13,27 @@ permissions:
   contents: write
 concurrency: { group: night, cancel-in-progress: false }
 jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      skip: ${{ steps.g.outputs.skip }}
+      slot_hour: ${{ steps.g.outputs.slot_hour }}
+      slot_stamp: ${{ steps.g.outputs.slot_stamp }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: scripts }
+      - id: g
+        env: { SCHEDULE: '${{ github.event.schedule }}' }
+        run: python3 scripts/slot_guard.py --max-late 90
   run:
+    needs: guard
+    if: needs.guard.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
+      SLOT_HOUR: ${{ needs.guard.outputs.slot_hour }}
+      SLOT_STAMP: ${{ needs.guard.outputs.slot_stamp }}
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       KIS_APP_KEY: ${{ secrets.KIS_APP_KEY }}

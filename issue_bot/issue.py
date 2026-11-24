@@ -507,7 +507,7 @@ def _save_hist(an, now):
 
 def run(dry=False, force=False):
     now = dt.datetime.now(KST)
-    slot = now.strftime('%Y%m%d_%H')
+    slot = os.environ.get('SLOT_STAMP') or now.strftime('%Y%m%d_%H')
     sent = json.load(open(SENT)) if os.path.exists(SENT) else {}
     if not dry and not force and sent.get('last') == slot:
         log('이미 발송한 슬롯:', slot); return

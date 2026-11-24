@@ -61,7 +61,7 @@ def build():
         f"전일 정산가 {base:,.2f} · 고가 {hi:,.2f} · 저가 {lo:,.2f}", '',
         'Telegram: https://t.me/evenresearch', '',
         '#나스닥선물 #NQ'])
-    slot = f"{td:%Y%m%d}-{now:%H}"
+    slot = f"{td:%Y%m%d}-{os.environ.get('SLOT_HOUR') or format(now, '%H')}"
     json.dump({'slot': slot, 'image': 'out/nq.png', 'caption': cap, 'n_points': len(pts)},
               open(os.path.join(OUT, 'latest_nq.json'), 'w', encoding='utf-8'), ensure_ascii=False)
     print(cap); print('SLOT', slot, 'POINTS', len(pts), 'WINDOW', start, end)

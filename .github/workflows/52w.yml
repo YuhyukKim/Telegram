@@ -1,8 +1,8 @@
 name: 52w — 한·일·미 52주 신고가
 on:
   schedule:
-    - cron: '7 7 * * 1-5'     # KST 월~금 16:07 → 한국·일본
-    - cron: '7 22 * * 0-4'    # KST 월~금 07:07 → 미국 직전 거래일 (금요일분은 월요일 아침)
+    - cron: '7,17,27 7 * * 1-5'     # KST 월~금 16:07 → 한국·일본
+    - cron: '7,17,27 22 * * 0-4'    # KST 월~금 07:07 → 미국 직전 거래일 (금요일분은 월요일 아침)
   workflow_dispatch:
     inputs:
       markets:
@@ -16,10 +16,27 @@ permissions:
   contents: write
 concurrency: { group: 52w, cancel-in-progress: false }
 jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      skip: ${{ steps.g.outputs.skip }}
+      slot_hour: ${{ steps.g.outputs.slot_hour }}
+      slot_stamp: ${{ steps.g.outputs.slot_stamp }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: scripts }
+      - id: g
+        env: { SCHEDULE: '${{ github.event.schedule }}' }
+        run: python3 scripts/slot_guard.py --max-late 240
   run:
+    needs: guard
+    if: needs.guard.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
+      SLOT_HOUR: ${{ needs.guard.outputs.slot_hour }}
+      SLOT_STAMP: ${{ needs.guard.outputs.slot_stamp }}
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       KIS_APP_KEY: ${{ secrets.KIS_APP_KEY }}
@@ -41,8 +58,8 @@ jobs:
       - name: 스캔 → Company Brief(Claude API) → 발송
         run: |
           case "${{ github.event.schedule }}" in
-            '7 7 * * 1-5') M="kr jp" ;;
-            '7 22 * * 0-4') M="us" ;;
+            *' 7 * * 1-5') M="kr jp" ;;
+            *' 22 * * 0-4') M="us" ;;
             *) M="${{ inputs.markets }}" ;;
           esac
           echo "markets: $M  live: $LIVE"

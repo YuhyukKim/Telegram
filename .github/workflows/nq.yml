@@ -1,8 +1,8 @@
 name: nq — 나스닥100 선물
 on:
   schedule:
-    - cron: '30 23 * * 0-4'              # KST 월~금 08:30
-    - cron: '30 2,5,8,11,14 * * 1-5'     # KST 월~금 11:30 · 14:30 · 17:30 · 20:30 · 23:30
+    - cron: '30,40,50 23 * * 0-4'              # KST 월~금 08:30
+    - cron: '30,40,50 2,5,8,11,14 * * 1-5'     # KST 월~금 11:30 · 14:30 · 17:30 · 20:30 · 23:30
   workflow_dispatch:
     inputs:
       dry:
@@ -13,10 +13,27 @@ permissions:
   contents: write
 concurrency: { group: nq, cancel-in-progress: false }
 jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      skip: ${{ steps.g.outputs.skip }}
+      slot_hour: ${{ steps.g.outputs.slot_hour }}
+      slot_stamp: ${{ steps.g.outputs.slot_stamp }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: scripts }
+      - id: g
+        env: { SCHEDULE: '${{ github.event.schedule }}' }
+        run: python3 scripts/slot_guard.py --max-late 90
   run:
+    needs: guard
+    if: needs.guard.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
+      SLOT_HOUR: ${{ needs.guard.outputs.slot_hour }}
+      SLOT_STAMP: ${{ needs.guard.outputs.slot_stamp }}
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       # 예약 실행은 저장소 변수 LIVE=true일 때만 실제 발송, 수동 실행은 dry 체크 해제 시 실제 발송 (체크 시 --dry)

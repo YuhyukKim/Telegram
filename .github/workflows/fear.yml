@@ -1,9 +1,9 @@
 name: fear — 한·미 공포탐욕지수
 on:
   schedule:
-    - cron: '37 7 * * 1-5'    # KST 월~금 16:37  한국 장마감 후 계산(발송 없음)
-    - cron: '20 22 * * 1-5'   # KST 화~토 07:20  한국 발송(전일 계산분)
-    - cron: '37 1 * * 2-6'    # KST 화~토 10:37  미국 계산·발송(CNN 전일 마감 확정 후)
+    - cron: '37,47,57 7 * * 1-5'    # KST 월~금 16:37  한국 장마감 후 계산(발송 없음)
+    - cron: '20,30,40 22 * * 1-5'   # KST 화~토 07:20  한국 발송(전일 계산분)
+    - cron: '37,47,57 1 * * 2-6'    # KST 화~토 10:37  미국 계산·발송(CNN 전일 마감 확정 후)
   workflow_dispatch:
     inputs:
       part:
@@ -19,17 +19,34 @@ permissions:
   contents: write
 concurrency: { group: fear, cancel-in-progress: false }
 jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      skip: ${{ steps.g.outputs.skip }}
+      slot_hour: ${{ steps.g.outputs.slot_hour }}
+      slot_stamp: ${{ steps.g.outputs.slot_stamp }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: scripts }
+      - id: g
+        env: { SCHEDULE: '${{ github.event.schedule }}' }
+        run: python3 scripts/slot_guard.py --max-late 180
   run:
+    needs: guard
+    if: needs.guard.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
+      SLOT_HOUR: ${{ needs.guard.outputs.slot_hour }}
+      SLOT_STAMP: ${{ needs.guard.outputs.slot_stamp }}
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       KIS_APP_KEY: ${{ secrets.KIS_APP_KEY }}
       KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
       # 예약 실행은 저장소 변수 LIVE=true일 때만 실제 발송, 수동 실행은 dry 체크 해제 시 실제 발송 (체크 시 --dry)
       LIVE: ${{ (github.event_name == 'workflow_dispatch' && !inputs.dry) || (github.event_name == 'schedule' && vars.LIVE == 'true') }}
-      PART: ${{ github.event.schedule == '37 7 * * 1-5' && 'kr-build' || github.event.schedule == '20 22 * * 1-5' && 'kr-send' || github.event.schedule == '37 1 * * 2-6' && 'us' || inputs.part }}
+      PART: ${{ github.event_name == 'schedule' && (endsWith(github.event.schedule, ' 7 * * 1-5') && 'kr-build' || endsWith(github.event.schedule, ' 22 * * 1-5') && 'kr-send' || endsWith(github.event.schedule, ' 1 * * 2-6') && 'us') || inputs.part }}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
