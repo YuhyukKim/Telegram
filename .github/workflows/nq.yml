@@ -35,6 +35,7 @@ jobs:
       SLOT_HOUR: ${{ needs.guard.outputs.slot_hour }}
       SLOT_STAMP: ${{ needs.guard.outputs.slot_stamp }}
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      ALERT_CHAT_ID: ${{ secrets.ALERT_CHAT_ID }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       # 예약 실행은 저장소 변수 LIVE=true일 때만 실제 발송, 수동 실행은 dry 체크 해제 시 실제 발송 (체크 시 --dry)
       LIVE: ${{ (github.event_name == 'workflow_dispatch' && !inputs.dry) || (github.event_name == 'schedule' && vars.LIVE == 'true') }}
@@ -49,3 +50,6 @@ jobs:
       - name: 상태 커밋
         if: always() && env.LIVE == 'true'
         run: scripts/commit_state.sh night_bot/sent_nq.json
+      - name: 실패 알림 (개인 텔레그램)
+        if: failure() && env.LIVE == 'true'
+        run: scripts/alert.sh "❌ ${{ github.workflow }} 실패 — ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

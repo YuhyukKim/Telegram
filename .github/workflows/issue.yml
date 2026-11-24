@@ -34,6 +34,7 @@ jobs:
       SLOT_HOUR: ${{ needs.guard.outputs.slot_hour }}
       SLOT_STAMP: ${{ needs.guard.outputs.slot_stamp }}
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      ALERT_CHAT_ID: ${{ secrets.ALERT_CHAT_ID }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       TG_API_ID: ${{ secrets.TG_API_ID }}
       TG_API_HASH: ${{ secrets.TG_API_HASH }}
@@ -51,3 +52,6 @@ jobs:
       - name: 상태 커밋
         if: always() && env.LIVE == 'true'
         run: scripts/commit_state.sh issue_bot/sent.json issue_bot/history.json
+      - name: 실패 알림 (개인 텔레그램)
+        if: failure() && env.LIVE == 'true'
+        run: scripts/alert.sh "❌ ${{ github.workflow }} 실패 — ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
