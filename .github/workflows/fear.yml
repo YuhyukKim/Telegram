@@ -32,6 +32,14 @@ jobs:
       - id: g
         env: { SCHEDULE: '${{ github.event.schedule }}' }
         run: python3 scripts/slot_guard.py --max-late 180
+      - name: LIVE 변수 점검 (예약 실행이 드라이런으로 돌지 않게)
+        if: github.event_name == 'schedule' && vars.LIVE != 'true' && steps.g.outputs.skip != 'true'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          ALERT_CHAT_ID: ${{ secrets.ALERT_CHAT_ID }}
+        run: |
+          echo "::warning::저장소 변수 LIVE가 true가 아니라 예약 실행이 드라이런(발송 없음)으로 돌고 있습니다"
+          scripts/alert.sh "⚠️ ${{ github.workflow }}: 저장소 변수 LIVE가 true가 아니라 예약 실행이 발송 없이(드라이런) 끝납니다. Settings → Secrets and variables → Actions → Variables에서 LIVE=true로 설정하세요."
   run:
     needs: guard
     if: needs.guard.outputs.skip != 'true'
