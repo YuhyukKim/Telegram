@@ -272,7 +272,7 @@ def run_asia_edit(dry, force=False):
     log('수정 완료', key)
 
 
-START = dt.date(2026, 12, 2)   # 예약 실행 시작일 (그 전에는 수동 실행으로만 점검)
+START = dt.date(2026, 12, 1)   # 예약 실행 시작일 (그 전에는 수동 실행으로만 점검)
 
 if __name__ == '__main__':
     if os.environ.get('GITHUB_EVENT_NAME') == 'schedule' and dt.datetime.now(KST).date() < START:
