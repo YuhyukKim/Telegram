@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 import requests
 
 BASE = os.path.dirname(os.path.abspath(__file__))
-SENT = os.path.join(BASE, 'sent.json')
+SENT = os.environ.get('CLOSE_STATE') or os.path.join(BASE, 'sent.json')   # 테스트 모드는 별도 상태 파일
 KST = ZoneInfo('Asia/Seoul')
 LINK = 'https://t.me/evenresearch'
 WD = '월화수목금토일'
@@ -192,7 +192,7 @@ def save(S):
 
 def collect(items, need_final, wait_min=0):
     """need_final 시장이 모두 확정될 때까지 최대 wait_min분 대기(1분 간격)."""
-    wait_min = float(os.environ.get('CLOSE_WAIT_MIN', wait_min))
+    wait_min = float(os.environ.get('CLOSE_WAIT_MIN') or wait_min)
     deadline = time.time() + wait_min * 60
     while True:
         rows = {}
@@ -251,24 +251,24 @@ def run_asia(dry, force):
     S[key] = dict(id=r['result']['message_id'], provisional=prov); save(S); log('발송 완료', key, '미확정:', prov)
 
 
-def run_asia_edit(dry):
+def run_asia_edit(dry, force=False):
     today = dt.datetime.now(KST).date()
     key = f'asia|{today}'
     S = state()
     ent = S.get(key)
     if not ent or not ent.get('id'):
         log('수정할 오늘 게시물 없음:', key); return
-    if not ent.get('provisional'):
+    if not ent.get('provisional') and not force:
         log('이미 전부 종가 확정:', key); return
-    rows, pend = collect(ASIA, ent['provisional'], wait_min=12)
-    if pend:
+    rows, pend = collect(ASIA, ent.get('provisional') or [], wait_min=12)
+    if pend and not force:
         sys.exit(f'아직 미확정: {pend} → 다음 시도에서 재확인')
     text = render('asia', today, rows, ASIA)
     print(text)
     if dry:
         log('DRY 수정', key); return
     tg('editMessageText', chat_id=os.environ['TELEGRAM_CHAT_ID'], message_id=ent['id'], text=text)
-    ent['provisional'] = []; ent['edited'] = dt.datetime.now(KST).isoformat(timespec='minutes'); save(S)
+    ent['provisional'] = pend; ent['edited'] = dt.datetime.now(KST).isoformat(timespec='minutes'); save(S)
     log('수정 완료', key)
 
 
@@ -280,4 +280,4 @@ if __name__ == '__main__':
     a = sys.argv[1:]
     cmd, dry, force = a[0], '--dry' in a, '--force' in a
     {'us': lambda: run_us(dry, force), 'asia': lambda: run_asia(dry, force),
-     'asia-edit': lambda: run_asia_edit(dry)}[cmd]()
+     'asia-edit': lambda: run_asia_edit(dry, force)}[cmd]()

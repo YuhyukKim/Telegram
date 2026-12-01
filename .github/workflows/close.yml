@@ -15,6 +15,10 @@ on:
         description: 드라이런 (체크 시 발송 없이 테스트, 체크 해제 시 실제 채널 발송)
         type: boolean
         default: false
+      to_me:
+        description: 테스트 — 채널 대신 내 개인 텔레그램(ALERT_CHAT_ID)으로 발송·수정 (dry 해제와 함께)
+        type: boolean
+        default: false
 permissions:
   contents: write
 concurrency: { group: close, cancel-in-progress: false }
@@ -46,7 +50,10 @@ jobs:
     env:
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       ALERT_CHAT_ID: ${{ secrets.ALERT_CHAT_ID }}
-      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      TELEGRAM_CHAT_ID: ${{ inputs.to_me && secrets.ALERT_CHAT_ID || secrets.TELEGRAM_CHAT_ID }}
+      CLOSE_STATE: ${{ inputs.to_me && 'close_bot/sent_test.json' || '' }}
+      CLOSE_WAIT_MIN: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
+      FORCE: ${{ inputs.to_me && '--force' || '' }}
       KIS_APP_KEY: ${{ secrets.KIS_APP_KEY }}
       KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
       # 예약 실행은 저장소 변수 LIVE=true일 때만 실제 발송, 수동 실행은 dry 체크 해제 시 실제 발송 (체크 시 --dry)
@@ -65,10 +72,10 @@ jobs:
           key: kis-token-${{ github.run_id }}
           restore-keys: kis-token-
       - name: 마감시황 (${{ env.PART }})
-        run: python close_bot/close.py "$PART" $([ "$LIVE" = "true" ] || echo --dry)
+        run: python close_bot/close.py "$PART" $FORCE $([ "$LIVE" = "true" ] || echo --dry)
       - name: 상태 커밋
         if: always() && env.LIVE == 'true'
-        run: scripts/commit_state.sh close_bot/sent.json
+        run: scripts/commit_state.sh ${CLOSE_STATE:-close_bot/sent.json}
       - name: 한투 토큰 캐시 저장
         if: always() && env.PART != 'us' && hashFiles('night_bot/.kis_token.json') != ''
         uses: actions/cache/save@v4
