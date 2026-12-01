@@ -1,0 +1,80 @@
+name: close — 미국·아시아 증시 마감시황
+on:
+  schedule:
+    - cron: '40,50 21 * * 1-5'     # KST 화~토 06:40 · 06:50  미국 직전 거래일 종가
+    - cron: '20,30,40 7 * * 1-5'   # KST 월~금 16:20  아시아 마감 (홍콩은 장중 값으로 먼저)
+    - cron: '30,40,50 8 * * 1-5'   # KST 월~금 17:30  같은 게시물을 홍콩 종가로 수정
+  workflow_dispatch:
+    inputs:
+      part:
+        description: 실행할 부분
+        type: choice
+        options: [us, asia, asia-edit]
+        default: us
+      dry:
+        description: 드라이런 (체크 시 발송 없이 테스트, 체크 해제 시 실제 채널 발송)
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency: { group: close, cancel-in-progress: false }
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      skip: ${{ steps.g.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: scripts }
+      - id: g
+        env: { SCHEDULE: '${{ github.event.schedule }}' }
+        run: python3 scripts/slot_guard.py --max-late 120
+      - name: LIVE 변수 점검 (예약 실행이 드라이런으로 돌지 않게)
+        if: github.event_name == 'schedule' && vars.LIVE != 'true' && steps.g.outputs.skip != 'true'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          ALERT_CHAT_ID: ${{ secrets.ALERT_CHAT_ID }}
+        run: |
+          echo "::warning::저장소 변수 LIVE가 true가 아니라 예약 실행이 드라이런(발송 없음)으로 돌고 있습니다"
+          scripts/alert.sh "⚠️ ${{ github.workflow }}: 저장소 변수 LIVE가 true가 아니라 예약 실행이 발송 없이(드라이런) 끝납니다. Settings → Secrets and variables → Actions → Variables에서 LIVE=true로 설정하세요."
+  run:
+    needs: guard
+    if: needs.guard.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      ALERT_CHAT_ID: ${{ secrets.ALERT_CHAT_ID }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      KIS_APP_KEY: ${{ secrets.KIS_APP_KEY }}
+      KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
+      # 예약 실행은 저장소 변수 LIVE=true일 때만 실제 발송, 수동 실행은 dry 체크 해제 시 실제 발송 (체크 시 --dry)
+      LIVE: ${{ (github.event_name == 'workflow_dispatch' && !inputs.dry) || (github.event_name == 'schedule' && vars.LIVE == 'true') }}
+      PART: ${{ github.event_name == 'schedule' && (endsWith(github.event.schedule, ' 21 * * 1-5') && 'us' || endsWith(github.event.schedule, ' 7 * * 1-5') && 'asia' || endsWith(github.event.schedule, ' 8 * * 1-5') && 'asia-edit') || inputs.part }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          fonts: 'false'
+      - name: 한투 토큰 캐시 복원 (하루 1회 발급 유지)
+        if: env.PART != 'us'
+        uses: actions/cache/restore@v4
+        with:
+          path: night_bot/.kis_token.json
+          key: kis-token-${{ github.run_id }}
+          restore-keys: kis-token-
+      - name: 마감시황 (${{ env.PART }})
+        run: python close_bot/close.py "$PART" $([ "$LIVE" = "true" ] || echo --dry)
+      - name: 상태 커밋
+        if: always() && env.LIVE == 'true'
+        run: scripts/commit_state.sh close_bot/sent.json
+      - name: 한투 토큰 캐시 저장
+        if: always() && env.PART != 'us' && hashFiles('night_bot/.kis_token.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: night_bot/.kis_token.json
+          key: kis-token-${{ github.run_id }}
+      - name: 실패 알림 (개인 텔레그램)
+        if: failure() && env.LIVE == 'true'
+        run: scripts/alert.sh "❌ ${{ github.workflow }} (${{ env.PART }}) 실패 — ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

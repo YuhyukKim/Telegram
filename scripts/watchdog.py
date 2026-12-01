@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 sys.path.insert(0, os.path.dirname(__file__))
 from slot_guard import _field
 
-WF = {'night': ('night.yml', 90), 'nq': ('nq.yml', 90), 'fear': ('fear.yml', 180), '52w': ('52w.yml', 240), 'issue': ('issue.yml', 120)}
+WF = {'night': ('night.yml', 90), 'nq': ('nq.yml', 90), 'fear': ('fear.yml', 180), '52w': ('52w.yml', 240), 'issue': ('issue.yml', 120), 'close': ('close.yml', 120)}
 NOW = dt.datetime.now(dt.timezone.utc).replace(second=0, microsecond=0)
 KST = ZoneInfo('Asia/Seoul')
 
