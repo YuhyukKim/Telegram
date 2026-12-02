@@ -160,7 +160,7 @@ def headline_asia(rows):
 
 
 def render(kind, session, rows, items):
-    title = '🇺🇸 <b>미국 증시 마감</b>' if kind == 'us' else '🌏 <b>아시아 증시 마감</b>'
+    title = '🇺🇸 <b>미국 증시 마감</b>' if kind == 'us' else '<b>아시아 증시 마감</b>'
     prov = [i for i in items if rows.get(i[0]) and rows[i[0]]['date'] == session and not rows[i[0]]['final']]
     note = '' if not prov else (' (홍콩 장중)' if all(i[4] == '🇭🇰' for i in prov) else ' (일부 장중)')
     stamp = f'{session:%m/%d}({WD[session.weekday()]}) ' + ('종가' if not prov else '마감' + note)
