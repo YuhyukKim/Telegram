@@ -135,22 +135,31 @@ def collect(code, start, now):
     return sorted(pts.items())
 
 
-def front_code():
+def front_codes():
+    """시세판 월물 목록(가까운 순)."""
     r = get('/uapi/domestic-futureoption/v1/quotations/display-board-futures', 'FHPIF05030200',
             {'FID_COND_MRKT_DIV_CODE': 'F', 'FID_COND_SCR_DIV_CODE': '20503', 'FID_COND_MRKT_CLS_CODE': ''})
     rows = [x for x in (r.get('output') or []) if x.get('futs_shrn_iscd')]
     if not rows:
         sys.exit('선물 시세판 조회 실패: ' + str(r.get('msg1')))
-    return rows[0]['futs_shrn_iscd'], rows[0].get('hts_kor_isnm')
+    return [(x['futs_shrn_iscd'], x.get('hts_kor_isnm')) for x in rows]
+
+
+def front_code():
+    return front_codes()[0]
 
 
 def build():
-    code, nm = front_code()
     now = dt.datetime.now(KST)
     start = session_start(now)
     if start.weekday() >= 5:
         print('NO_SESSION 주말 — 야간장 없음'); return
-    q = price(NIGHT_MKT, code).get('output1') or {}
+    # 만기일(분기 둘째 목요일) 야간장에는 만기 월물이 거래되지 않아 시세가 빈 값({})으로 온다 → 다음 월물로 넘어감
+    for code, nm in front_codes()[:2]:
+        q = price(NIGHT_MKT, code).get('output1') or {}
+        if num(q, 'futs_prpr') is not None:
+            break
+        print(f'{code} {nm} 야간 현재가 없음 → 다음 월물 시도')
     px, chg, pct = num(q, 'futs_prpr'), num(q, 'futs_prdy_vrss'), num(q, 'futs_prdy_ctrt')
     if px is None:
         sys.exit('야간 현재가 없음: ' + json.dumps(q, ensure_ascii=False)[:300])

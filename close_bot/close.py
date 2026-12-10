@@ -60,7 +60,10 @@ def yahoo(ticker):
     if d < now_local.date():
         final = True                                        # 지난 거래일 → 확정
     else:
-        final = bool(end and rt and rt >= end - dt.timedelta(minutes=1))
+        # 홍콩은 종가 경매 체결 시각(16:08 HKT 전후)이 Yahoo 정규장 종료 시각보다 앞서 찍혀 위 조건을 끝내 못 넘는다.
+        # 종료 후 20분이 지났고 마지막 시세가 종료 15분 전 이후에 찍혔으면 종가로 확정한다.
+        final = bool(end and rt and (rt >= end - dt.timedelta(minutes=1)
+                     or (now_local >= end + dt.timedelta(minutes=20) and rt >= end - dt.timedelta(minutes=15))))
     c, p = float(h.iloc[-1]), float(h.iloc[-2])
     rp = md.get('regularMarketPrice')
     if d == now_local.date() and rp and abs(float(rp) / c - 1) > 0.0005:   # 일봉 행이 늦게 갱신되는 경우 시세값 우선
