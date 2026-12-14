@@ -31,6 +31,8 @@ def runs(yml):
 
 
 def main():
+    if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'PAUSED')):
+        print('⏸ 전체 일시중지 상태 → 점검 안 함'); return
     if '--test' in sys.argv:
         print('TEST 알림'); alert('✅ 알림 테스트 — 이 메시지가 보이면 실패·누락 알림이 정상 작동합니다.'); return
     miss = []
