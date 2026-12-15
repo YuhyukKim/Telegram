@@ -43,8 +43,8 @@ def main():
     cron = os.environ.get('SCHEDULE', '').strip()
     now = dt.datetime.now(dt.timezone.utc)
     out = dict(skip='false', late='0', slot_hour='', slot_stamp='')
-    if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'PAUSED')):
-        print('⏸ 전체 일시중지 상태(scripts/PAUSED) → 실행하지 않음')
+    if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'PAUSED')) and os.environ.get('MANUAL') != 'true':
+        print('⏸ 자동 예약 일시중지 상태(scripts/PAUSED) → 실행하지 않음 (수동 실행은 manual 체크)')
         out['skip'] = 'true'
         gh = os.environ.get('GITHUB_OUTPUT')
         if gh:
