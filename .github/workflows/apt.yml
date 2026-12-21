@@ -24,37 +24,21 @@ on:
 permissions:
   contents: write
 concurrency: { group: apt, cancel-in-progress: false }
+# 깃허브 러너는 IP 대역에 따라 국토부 API(apis.data.go.kr) 접속이 막히는 경우가 있어, 막히면 다른 종류의 러너로 최대 3번 바꿔 시도한다.
 jobs:
-  run:
-    runs-on: ubuntu-latest
-    timeout-minutes: 200
-    env:
-      MOLIT_API_KEY: ${{ secrets.MOLIT_API_KEY }}
-      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-      # 신고가 채널 전용 봇(@Jayden88_bot). to_me 테스트는 개인 채팅을 아는 기존 봇으로 보낸다
-      APT_BOT_TOKEN: ${{ inputs.to_me && '' || secrets.APT_BOT_TOKEN }}
-      ALERT_CHAT_ID: ${{ secrets.ALERT_CHAT_ID }}
-      APT_CHAT_ID: ${{ inputs.to_me && secrets.ALERT_CHAT_ID || secrets.APT_CHAT_ID }}
-      MODE: ${{ inputs.mode || 'daily' }}
-      DAYS: ${{ inputs.days || '7' }}
-      # 예약 실행은 저장소 변수 LIVE가 false가 아니면 실제 발송, 수동 실행은 dry 체크 해제 시 실제 발송
-      LIVE: ${{ (github.event_name == 'workflow_dispatch' && !inputs.dry) || (github.event_name == 'schedule' && vars.LIVE != 'false') }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: '3.11' }
-      - run: pip install -q requests tzdata
-      - name: 신고가 (${{ env.MODE }})
-        run: |
-          case "$MODE" in
-            daily)    python apt_bot/apt.py daily $([ "$LIVE" = "true" ] || echo --dry) ;;
-            backfill) python apt_bot/apt.py backfill ;;
-            preview)  python apt_bot/apt.py preview --days "$DAYS" $([ "$LIVE" = "true" ] && echo --send) ;;
-            probe)    python apt_bot/apt.py probe ;;
-          esac
-      - name: 상태 커밋 (기준 최고가·기준선)
-        if: always() && (env.MODE == 'backfill' || (env.MODE == 'daily' && env.LIVE == 'true'))
-        run: scripts/commit_state.sh apt_bot/state
-      - name: 실패 알림 (개인 텔레그램)
-        if: failure() && env.LIVE == 'true'
-        run: scripts/alert.sh "❌ ${{ github.workflow }} (${{ env.MODE }}) 실패 — ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+  try1:
+    uses: ./.github/workflows/apt-run.yml
+    secrets: inherit
+    with: { runner: ubuntu-latest, mode: "${{ inputs.mode || 'daily' }}", dry: "${{ inputs.dry && 'true' || 'false' }}", to_me: "${{ inputs.to_me && 'true' || 'false' }}", days: "${{ inputs.days || '7' }}" }
+  try2:
+    needs: try1
+    if: needs.try1.outputs.blocked == 'true'
+    uses: ./.github/workflows/apt-run.yml
+    secrets: inherit
+    with: { runner: ubuntu-24.04-arm, mode: "${{ inputs.mode || 'daily' }}", dry: "${{ inputs.dry && 'true' || 'false' }}", to_me: "${{ inputs.to_me && 'true' || 'false' }}", days: "${{ inputs.days || '7' }}" }
+  try3:
+    needs: try2
+    if: needs.try2.outputs.blocked == 'true'
+    uses: ./.github/workflows/apt-run.yml
+    secrets: inherit
+    with: { runner: ubuntu-22.04, mode: "${{ inputs.mode || 'daily' }}", dry: "${{ inputs.dry && 'true' || 'false' }}", to_me: "${{ inputs.to_me && 'true' || 'false' }}", days: "${{ inputs.days || '7' }}", last: true }

@@ -4,6 +4,7 @@
   python apt.py backfill                     # 2006.01~ 기준 최고가만 쌓기 (발송 없음, 중단돼도 이어서 진행)
   python apt.py preview --days 7 [--send]    # 최근 N일 계약분을 '신규'로 가정한 미리보기 (상태 저장 안 함)
   python apt.py probe                        # API 응답 필드 확인 (강남구 당월 1건)
+  python apt.py check                        # 국토부 API 서버 접속 가능 여부(종료코드 0/3)
 판정 기준
   - 단위: 단지(aptSeq) + 전용면적(㎡ 소수점 절사)
   - 신고가: 새로 신고된 거래의 금액이 2006.01 이후 같은 단위의 모든 기존 거래 최고가를 초과(동일가는 제외)
@@ -92,7 +93,6 @@ class _LegacyTLS(requests.adapters.HTTPAdapter):
 SES = requests.Session()
 SES.mount('https://', _LegacyTLS(pool_maxsize=10))
 SES.headers['User-Agent'] = 'Mozilla/5.0 (apt-bot)'
-SCHEME = ['https']          # https 접속이 안 되면 http로 전환(포털 공식 제공 주소)
 
 
 def _safe(e):
@@ -111,14 +111,22 @@ def _safe(e):
 
 
 def _get(params):
-    try:
-        return SES.get(URL.replace('https', SCHEME[0], 1), params=params, timeout=(15, 60))
-    except (requests.exceptions.SSLError, requests.exceptions.ConnectionError, requests.exceptions.ConnectTimeout) as e:
-        if SCHEME[0] == 'https':
-            log('https 접속 실패 → http로 전환:', _safe(e))
-            SCHEME[0] = 'http'
-            return SES.get(URL.replace('https', 'http', 1), params=params, timeout=(15, 60))
-        raise
+    return SES.get(URL, params=params, timeout=(15, 60))
+
+
+def run_check():
+    """이 실행 환경에서 국토부 API 서버에 접속되는지 확인. 깃허브 러너는 IP 대역에 따라 접속이 막히는 경우가 있다.
+    접속되면 종료코드 0, 막혀 있으면 3."""
+    import socket
+    for i in range(3):
+        try:
+            socket.create_connection(('apis.data.go.kr', 443), timeout=8).close()
+            log('국토부 API 서버 접속 가능'); return
+        except OSError as e:
+            log(f'접속 시도 {i + 1}/3 실패: {type(e).__name__}')
+            time.sleep(3)
+    log('BLOCKED 이 러너에서는 apis.data.go.kr 접속 불가')
+    sys.exit(3)
 
 
 def _page(gu, ym, page):
@@ -488,5 +496,7 @@ if __name__ == '__main__':
         run_preview(int(a[a.index('--days') + 1]) if '--days' in a else 7, '--send' in a)
     elif cmd == 'probe':
         run_probe()
+    elif cmd == 'check':
+        run_check()
     else:
         raise SystemExit(__doc__)

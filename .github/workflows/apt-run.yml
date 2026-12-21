@@ -1,0 +1,59 @@
+name: apt-run (apt 내부용)
+on:
+  workflow_call:
+    inputs:
+      runner: { type: string, required: true }
+      mode: { type: string, default: daily }
+      dry: { type: string, default: 'false' }
+      to_me: { type: string, default: 'false' }
+      days: { type: string, default: '7' }
+      last: { type: boolean, default: false }
+    outputs:
+      blocked:
+        description: 이 러너에서 국토부 API 접속이 막혔는지
+        value: ${{ jobs.run.outputs.blocked }}
+jobs:
+  run:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 200
+    outputs:
+      blocked: ${{ steps.net.outputs.blocked }}
+    env:
+      MOLIT_API_KEY: ${{ secrets.MOLIT_API_KEY }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      # 신고가 채널 전용 봇(@Jayden88_bot). to_me 테스트는 개인 채팅을 아는 기존 봇으로 보낸다
+      APT_BOT_TOKEN: ${{ inputs.to_me == 'true' && '' || secrets.APT_BOT_TOKEN }}
+      ALERT_CHAT_ID: ${{ secrets.ALERT_CHAT_ID }}
+      APT_CHAT_ID: ${{ inputs.to_me == 'true' && secrets.ALERT_CHAT_ID || secrets.APT_CHAT_ID }}
+      MODE: ${{ inputs.mode }}
+      DAYS: ${{ inputs.days }}
+      # 예약 실행은 저장소 변수 LIVE가 false가 아니면 실제 발송, 수동 실행은 dry 체크 해제 시 실제 발송
+      LIVE: ${{ (github.event_name == 'workflow_dispatch' && inputs.dry != 'true') || (github.event_name == 'schedule' && vars.LIVE != 'false') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q requests tzdata
+      - name: 국토부 API 접속 확인
+        id: net
+        run: python apt_bot/apt.py check || { [ $? = 3 ] && echo "blocked=true" >> "$GITHUB_OUTPUT"; }
+      - name: 신고가 (${{ env.MODE }})
+        if: steps.net.outputs.blocked != 'true'
+        run: |
+          case "$MODE" in
+            daily)    python apt_bot/apt.py daily $([ "$LIVE" = "true" ] || echo --dry) ;;
+            backfill) python apt_bot/apt.py backfill ;;
+            preview)  python apt_bot/apt.py preview --days "$DAYS" $([ "$LIVE" = "true" ] && echo --send) ;;
+            probe)    python apt_bot/apt.py probe ;;
+          esac
+      - name: 상태 커밋 (기준 최고가·기준선)
+        if: always() && steps.net.outputs.blocked != 'true' && (env.MODE == 'backfill' || (env.MODE == 'daily' && env.LIVE == 'true'))
+        run: scripts/commit_state.sh apt_bot/state
+      - name: 모든 러너에서 접속 불가
+        if: steps.net.outputs.blocked == 'true' && inputs.last
+        run: |
+          scripts/alert.sh "⚠️ apt: 깃허브 러너 3종 모두 국토부 API(apis.data.go.kr) 접속이 막혀 이번 회차를 건너뜁니다."
+          echo "::error::러너 3종 모두 apis.data.go.kr 접속 불가"; exit 1
+      - name: 실패 알림 (개인 텔레그램)
+        if: failure() && env.LIVE == 'true'
+        run: scripts/alert.sh "❌ ${{ github.workflow }} (${{ env.MODE }}) 실패 — ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
