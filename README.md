@@ -31,7 +31,8 @@ GitHub 예약 실행은 몇 분~수십 분 늦게 시작될 수 있다. 정각 �
 | `ANTHROPIC_API_KEY` | Claude Console에서 발급한 API 키 (52w Company Brief, issue 분석) |
 | `TG_SESSION` | 아래 2번에서 만드는 문자열 (issue 전용) |
 | `MOLIT_API_KEY` | 공공데이터포털 "국토교통부_아파트 매매 실거래가 상세 자료" 일반 인증키 (apt 전용) |
-| `APT_CHAT_ID` | 신고가 전용 채널 ID — 공개 채널은 `@채널아이디`, 비공개는 `-100…` 숫자 (apt 전용, 봇을 관리자로 추가) |
+| `APT_CHAT_ID` | 신고가 전용 채널 ID — 공개 채널은 `@채널아이디`, 비공개는 `-100…` 숫자 (apt 전용, @Jayden88_bot을 관리자로 추가) |
+| `APT_BOT_TOKEN` | 신고가 채널 전용 봇(@Jayden88_bot) 토큰 — BotFather 발급 (apt 전용, 없으면 기존 봇으로 발송) |
 
 ### 2. issue용 텔레그램 로그인 문자열 (TG_SESSION)
 PC 작업 폴더에서 실행:

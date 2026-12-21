@@ -11,7 +11,8 @@
   - 해제(취소) 신고된 거래는 기준 최고가·신규 판별 모두에서 제외
   - '새로 신고된 거래' = 최근 3개 계약월을 매일 다시 받아 전날까지 본 목록과 비교해 새로 나타난 건
     (API에 신고일 항목이 없어 계약일이 아닌 '공개 시점' 기준으로 잡는다)
-환경변수: MOLIT_API_KEY(공공데이터포털 일반 인증키), TELEGRAM_BOT_TOKEN, APT_CHAT_ID, [ALERT_CHAT_ID]
+환경변수: MOLIT_API_KEY(공공데이터포털 일반 인증키), APT_CHAT_ID, APT_BOT_TOKEN(신고가 채널 전용 봇, 없으면 TELEGRAM_BOT_TOKEN),
+          [TELEGRAM_BOT_TOKEN + ALERT_CHAT_ID: 개인 알림은 기존 봇으로 발송]
 """
 import os, sys, csv, json, time, html, datetime as dt
 import xml.etree.ElementTree as ET
@@ -316,10 +317,11 @@ def _split(block):
     return out + [cur]
 
 
-def tg(chat, text):
+def tg(chat, text, token=None):
+    token = token or os.environ['TELEGRAM_BOT_TOKEN']
     for i in range(4):
         try:
-            r = requests.post(f'https://api.telegram.org/bot{os.environ["TELEGRAM_BOT_TOKEN"]}/sendMessage',
+            r = requests.post(f'https://api.telegram.org/bot{token}/sendMessage',
                               data=dict(chat_id=chat, text=text, parse_mode='HTML', disable_web_page_preview='true'), timeout=30).json()
             if r.get('ok'):
                 return r['result']['message_id']
@@ -351,7 +353,7 @@ def send(msgs, dry):
         raise SystemExit('APT_CHAT_ID 없음 — 신고가 채널 ID(@아이디 또는 -100…)를 Secret으로 등록하세요')
     ids = []
     for m in msgs:
-        ids.append(tg(chat, m)); time.sleep(1.2)
+        ids.append(tg(chat, m, os.environ.get('APT_BOT_TOKEN') or None)); time.sleep(1.2)
     return ids
 
 

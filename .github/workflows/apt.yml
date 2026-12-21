@@ -31,6 +31,8 @@ jobs:
     env:
       MOLIT_API_KEY: ${{ secrets.MOLIT_API_KEY }}
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      # 신고가 채널 전용 봇(@Jayden88_bot). to_me 테스트는 개인 채팅을 아는 기존 봇으로 보낸다
+      APT_BOT_TOKEN: ${{ inputs.to_me && '' || secrets.APT_BOT_TOKEN }}
       ALERT_CHAT_ID: ${{ secrets.ALERT_CHAT_ID }}
       APT_CHAT_ID: ${{ inputs.to_me && secrets.ALERT_CHAT_ID || secrets.APT_CHAT_ID }}
       MODE: ${{ inputs.mode || 'daily' }}
