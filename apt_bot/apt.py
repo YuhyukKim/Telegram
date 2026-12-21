@@ -397,12 +397,23 @@ def notify(msg):
             log('개인 알림 실패', str(ex)[:80])
 
 
+def chat_id(raw):
+    """채널 ID 정리: 주소창에서 복사하며 섞인 '#', 공백, 따옴표 등을 걷어내고 -100… 형식으로 맞춘다. @아이디는 그대로."""
+    c = (raw or '').strip().strip('\'"')
+    if not c or c.startswith('@'):
+        return c
+    d = ''.join(ch for ch in c if ch.isdigit())
+    if not d:
+        return c
+    return '-' + d if d.startswith('100') and len(d) >= 13 else '-100' + d
+
+
 def send(msgs, dry):
     if dry:
         for m in msgs:
             print('─' * 40 + f' DRY ({len(m)}자)\n' + m)
         return []
-    chat = os.environ.get('APT_CHAT_ID')
+    chat = chat_id(os.environ.get('APT_CHAT_ID'))
     if not chat:
         raise SystemExit('APT_CHAT_ID 없음 — 신고가 채널 ID(@아이디 또는 -100…)를 Secret으로 등록하세요')
     ids = []
@@ -498,7 +509,8 @@ def run_diag():
     print('getMe:', ('@' + me['result']['username'] + ' id ' + str(me['result']['id'])) if me.get('ok') else me.get('description'))
     if not me.get('ok'):
         return
-    for label, cid in [('입력값 그대로', chat), ('공백 제거', c)] + ([('-100 붙임', '-100' + c.lstrip('-'))] if c.lstrip('-').isdigit() and not c.startswith('-100') else []):
+    print('숫자 아닌 문자 수:', sum(1 for ch in c if not ch.isdigit()), '| 첫 글자가 # :', c.startswith('#'), '| 숫자 자릿수:', sum(ch.isdigit() for ch in c))
+    for label, cid in [('입력값 그대로', chat), ('자동 정리 후(실제 발송에 쓰는 값)', chat_id(chat))]:
         g = api('getChat', chat_id=cid)
         print(f'getChat[{label}]:', (g['result'].get('type') + ' · 제목 ' + str(g['result'].get('title'))) if g.get('ok') else g.get('description'))
         if g.get('ok'):
