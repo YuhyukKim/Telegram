@@ -484,6 +484,29 @@ def run_probe():
     print('parse →', parse(it, '11680') if it is not None else None)
 
 
+def run_diag():
+    """텔레그램 설정 점검: 어떤 봇으로 보내는지, 채널 ID 형식, 봇이 채널을 볼 수 있는지 (비밀값은 출력하지 않음)."""
+    tok_src = 'APT_BOT_TOKEN' if os.environ.get('APT_BOT_TOKEN') else 'TELEGRAM_BOT_TOKEN(기존 봇)'
+    tok = (os.environ.get('APT_BOT_TOKEN') or os.environ.get('TELEGRAM_BOT_TOKEN') or '')
+    chat = os.environ.get('APT_CHAT_ID') or ''
+    print('토큰 출처:', tok_src, '| 앞뒤 공백:', tok != tok.strip(), '| 형식(숫자:문자열):', ':' in tok and tok.split(':')[0].isdigit())
+    c = chat.strip()
+    kind = '@아이디' if c.startswith('@') else ('-100 숫자' if c.startswith('-100') and c[1:].isdigit() else ('음수 숫자(-100 없음)' if c.startswith('-') and c[1:].isdigit() else ('양수 숫자(마이너스 없음)' if c.isdigit() else '그 외(문자·따옴표 포함)')))
+    print('채널 ID: 길이', len(chat), '| 앞뒤 공백·줄바꿈:', chat != c, '| 형식:', kind)
+    api = lambda m, **d: requests.post(f'https://api.telegram.org/bot{tok.strip()}/{m}', data=d, timeout=30).json()
+    me = api('getMe')
+    print('getMe:', ('@' + me['result']['username'] + ' id ' + str(me['result']['id'])) if me.get('ok') else me.get('description'))
+    if not me.get('ok'):
+        return
+    for label, cid in [('입력값 그대로', chat), ('공백 제거', c)] + ([('-100 붙임', '-100' + c.lstrip('-'))] if c.lstrip('-').isdigit() and not c.startswith('-100') else []):
+        g = api('getChat', chat_id=cid)
+        print(f'getChat[{label}]:', (g['result'].get('type') + ' · 제목 ' + str(g['result'].get('title'))) if g.get('ok') else g.get('description'))
+        if g.get('ok'):
+            m = api('getChatMember', chat_id=cid, user_id=me['result']['id'])
+            r = m.get('result', {})
+            print('  봇 권한:', r.get('status'), '| 게시 가능:', r.get('can_post_messages')) if m.get('ok') else print('  getChatMember:', m.get('description'))
+
+
 if __name__ == '__main__':
     load_env()
     a = sys.argv[1:]
@@ -498,5 +521,7 @@ if __name__ == '__main__':
         run_probe()
     elif cmd == 'check':
         run_check()
+    elif cmd == 'diag':
+        run_diag()
     else:
         raise SystemExit(__doc__)

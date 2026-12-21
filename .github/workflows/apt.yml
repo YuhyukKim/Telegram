@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 실행 내용 (daily=판별·발송, backfill=기준 최고가만 구축, preview=최근 N일 계약분 미리보기, probe=API 응답 확인)
+        description: 실행 내용 (daily=판별·발송, backfill=기준 최고가만 구축, preview=최근 N일 계약분 미리보기, probe=API 응답 확인, diag=텔레그램 설정 점검)
         type: choice
-        options: [daily, backfill, preview, probe]
+        options: [daily, backfill, preview, probe, diag]
         default: daily
       dry:
         description: 드라이런 (체크 시 발송 없이 로그에만 출력)

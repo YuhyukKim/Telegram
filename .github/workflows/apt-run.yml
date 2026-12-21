@@ -45,6 +45,7 @@ jobs:
             backfill) python apt_bot/apt.py backfill ;;
             preview)  python apt_bot/apt.py preview --days "$DAYS" $([ "$LIVE" = "true" ] && echo --send) ;;
             probe)    python apt_bot/apt.py probe ;;
+            diag)     python apt_bot/apt.py diag ;;
           esac
       - name: 상태 커밋 (기준 최고가·기준선)
         if: always() && steps.net.outputs.blocked != 'true' && (env.MODE == 'backfill' || (env.MODE == 'daily' && env.LIVE == 'true'))
