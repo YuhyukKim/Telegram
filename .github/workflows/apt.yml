@@ -1,0 +1,58 @@
+name: apt — 서울 아파트 신고가
+on:
+  schedule:                     # 하루 1건만 발송(같은 날 재실행은 SKIP)이라 지연돼도 무방 → GitHub 자체 예약 사용
+    - cron: '40 23 * * *'       # KST 매일 08:40
+    - cron: '40 5 * * *'        # KST 매일 14:40 (오전에 국토부 자료가 아직 안 올라왔을 때 대비)
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 실행 내용 (daily=판별·발송, backfill=기준 최고가만 구축, preview=최근 N일 계약분 미리보기, probe=API 응답 확인)
+        type: choice
+        options: [daily, backfill, preview, probe]
+        default: daily
+      dry:
+        description: 드라이런 (체크 시 발송 없이 로그에만 출력)
+        type: boolean
+        default: false
+      to_me:
+        description: 테스트 — 채널 대신 내 개인 텔레그램(ALERT_CHAT_ID)으로 발송 (preview와 함께 사용)
+        type: boolean
+        default: false
+      days:
+        description: preview 대상 기간(일)
+        default: '7'
+permissions:
+  contents: write
+concurrency: { group: apt, cancel-in-progress: false }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    env:
+      MOLIT_API_KEY: ${{ secrets.MOLIT_API_KEY }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      ALERT_CHAT_ID: ${{ secrets.ALERT_CHAT_ID }}
+      APT_CHAT_ID: ${{ inputs.to_me && secrets.ALERT_CHAT_ID || secrets.APT_CHAT_ID }}
+      MODE: ${{ inputs.mode || 'daily' }}
+      DAYS: ${{ inputs.days || '7' }}
+      # 예약 실행은 저장소 변수 LIVE가 false가 아니면 실제 발송, 수동 실행은 dry 체크 해제 시 실제 발송
+      LIVE: ${{ (github.event_name == 'workflow_dispatch' && !inputs.dry) || (github.event_name == 'schedule' && vars.LIVE != 'false') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q requests tzdata
+      - name: 신고가 (${{ env.MODE }})
+        run: |
+          case "$MODE" in
+            daily)    python apt_bot/apt.py daily $([ "$LIVE" = "true" ] || echo --dry) ;;
+            backfill) python apt_bot/apt.py backfill ;;
+            preview)  python apt_bot/apt.py preview --days "$DAYS" $([ "$LIVE" = "true" ] && echo --send) ;;
+            probe)    python apt_bot/apt.py probe ;;
+          esac
+      - name: 상태 커밋 (기준 최고가·기준선)
+        if: always() && (env.MODE == 'backfill' || (env.MODE == 'daily' && env.LIVE == 'true'))
+        run: scripts/commit_state.sh apt_bot/state
+      - name: 실패 알림 (개인 텔레그램)
+        if: failure() && env.LIVE == 'true'
+        run: scripts/alert.sh "❌ ${{ github.workflow }} (${{ env.MODE }}) 실패 — ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
