@@ -75,13 +75,59 @@ def _key():
     return unquote(k) if '%' in k else k          # 인코딩 키가 들어와도 이중 인코딩되지 않게
 
 
+class _LegacyTLS(requests.adapters.HTTPAdapter):
+    """공공데이터포털 서버는 구형 TLS 설정이라 최신 OpenSSL(깃허브 러너)에서 핸드셰이크가 거부될 수 있다 → 보안 수준을 낮춰 접속."""
+    def init_poolmanager(self, *a, **k):
+        import ssl
+        ctx = ssl.create_default_context()
+        try:
+            ctx.set_ciphers('DEFAULT@SECLEVEL=1')
+        except ssl.SSLError:
+            pass
+        ctx.options |= getattr(ssl, 'OP_LEGACY_SERVER_CONNECT', 0x4)
+        k['ssl_context'] = ctx
+        return super().init_poolmanager(*a, **k)
+
+
+SES = requests.Session()
+SES.mount('https://', _LegacyTLS(pool_maxsize=10))
+SES.headers['User-Agent'] = 'Mozilla/5.0 (apt-bot)'
+SCHEME = ['https']          # https 접속이 안 되면 http로 전환(포털 공식 제공 주소)
+
+
+def _safe(e):
+    """오류 문구에서 주소·인증키를 지운다(공개 저장소 로그에 키가 남지 않게)."""
+    c = e
+    while getattr(c, '__cause__', None) or getattr(c, '__context__', None):
+        c = c.__cause__ or c.__context__
+    reason = getattr(getattr(e, 'args', [None])[0] if e.args else None, 'reason', None) or c
+    txt = f'{type(e).__name__}: {type(reason).__name__} {reason}'
+    k = os.environ.get('MOLIT_API_KEY') or ''
+    for bad in (k, unquote(k), requests.utils.quote(unquote(k), safe='')):
+        if bad:
+            txt = txt.replace(bad, '***')
+    import re
+    return re.sub(r'serviceKey=[^&\s)]+', 'serviceKey=***', txt)[:300]
+
+
+def _get(params):
+    try:
+        return SES.get(URL.replace('https', SCHEME[0], 1), params=params, timeout=(15, 60))
+    except (requests.exceptions.SSLError, requests.exceptions.ConnectionError, requests.exceptions.ConnectTimeout) as e:
+        if SCHEME[0] == 'https':
+            log('https 접속 실패 → http로 전환:', _safe(e))
+            SCHEME[0] = 'http'
+            return SES.get(URL.replace('https', 'http', 1), params=params, timeout=(15, 60))
+        raise
+
+
 def _page(gu, ym, page):
     global CALLS
     last = None
     for i in range(5):
         try:
             CALLS += 1
-            r = requests.get(URL, params=dict(serviceKey=_key(), LAWD_CD=gu, DEAL_YMD=ym, pageNo=page, numOfRows=1000), timeout=40)
+            r = _get(dict(serviceKey=_key(), LAWD_CD=gu, DEAL_YMD=ym, pageNo=page, numOfRows=1000))
             if r.status_code == 429:
                 raise Quota('일일 호출 한도 초과 (HTTP 429)')
             if r.status_code in (401, 403):
@@ -97,7 +143,7 @@ def _page(gu, ym, page):
                 raise SystemExit(f'국토부 API 인증 오류 ({code} {msg}) — 인증키·활용신청 상태를 확인하세요')
             last = f'{code} {msg}'
         except (requests.RequestException, ET.ParseError) as e:
-            last = str(e)[:120]
+            last = _safe(e)
         time.sleep(2 * (i + 1))
     raise RuntimeError(f'국토부 API 실패 {gu} {ym} p{page}: {last}')
 
