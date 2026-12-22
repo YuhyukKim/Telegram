@@ -1,0 +1,223 @@
+"""서울 대단지 급매 포착 (리치고 매물 호가 × 국토부 실거래) — 시험판: 개인 텔레그램으로만 발송
+사용법
+  python quick.py test [--send]     # 세대수 상위 20곳만 (접속·매칭·포착 확인)
+  python quick.py full [--send]     # targets.csv 전체 (1,000세대 이상)
+포착 기준 (전용 58~60.5㎡·83~85.5㎡, 매물 3건 이상)
+  ① 최저 호가 ≤ 리치고 '저층' 급매 기준가  — 최저가 매물의 층을 알 수 없어 가장 낮은 저층 기준을 쓴다
+     단, 최저 호가가 리치고 추정 시세보다 높으면 제외
+  ② 최저 호가가 직전 실행보다 3% 이상 하락하고 리치고 추정 시세 이하
+비교: apt_bot/state/seen_*.csv(최근 3개 계약월 국토부 신고분)의 중개거래 평균
+상태(quick_bot/state)는 저장소에 커밋하지 않고 Actions 캐시에만 둔다.
+"""
+import os, sys, re, csv, glob, json, time, html, datetime as dt, urllib.request
+from collections import defaultdict
+from zoneinfo import ZoneInfo
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+STATE = os.environ.get('QUICK_STATE') or os.path.join(BASE, 'state')
+SEEN = os.environ.get('QUICK_SEEN') or os.path.join(BASE, '..', 'apt_bot', 'state')
+KST = ZoneInfo('Asia/Seoul')
+URL = 'https://m.richgo.ai/api/mcp'
+GAP = 1.3
+SIZES = [(58.0, 60.5), (83.0, 85.5)]
+MIN_LIST, DROP, SUSPECT = 3, 0.03, 0.15
+GU = {'11110': '종로구', '11140': '중구', '11170': '용산구', '11200': '성동구', '11215': '광진구', '11230': '동대문구',
+      '11260': '중랑구', '11290': '성북구', '11305': '강북구', '11320': '도봉구', '11350': '노원구', '11380': '은평구',
+      '11410': '서대문구', '11440': '마포구', '11470': '양천구', '11500': '강서구', '11530': '구로구', '11545': '금천구',
+      '11560': '영등포구', '11590': '동작구', '11620': '관악구', '11650': '서초구', '11680': '강남구', '11710': '송파구', '11740': '강동구'}
+_sid, _n = None, 0
+
+
+def log(*a):
+    print(dt.datetime.now(KST).strftime('%H:%M:%S'), *a, flush=True)
+
+
+# ───────────── 리치고 MCP ─────────────
+def rpc(method, params=None, notify=False):
+    global _sid, _n
+    _n += 1
+    body = {'jsonrpc': '2.0', 'method': method}
+    if params is not None: body['params'] = params
+    if not notify: body['id'] = _n
+    h = {'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream'}
+    if _sid: h['Mcp-Session-Id'] = _sid
+    with urllib.request.urlopen(urllib.request.Request(URL, json.dumps(body).encode(), h), timeout=40) as r:
+        _sid = r.headers.get('Mcp-Session-Id') or _sid
+        raw = r.read().decode('utf-8', 'replace')
+    if notify or not raw.strip(): return None
+    msg = json.loads(raw) if raw.lstrip().startswith('{') else json.loads([l[5:].strip() for l in raw.splitlines() if l.startswith('data:')][-1])
+    if 'error' in msg: raise RuntimeError(msg['error'])
+    return msg.get('result')
+
+
+def connect():
+    rpc('initialize', {'protocolVersion': '2025-03-26', 'capabilities': {}, 'clientInfo': {'name': 'quick-bot', 'version': '1'}})
+    rpc('notifications/initialized', notify=True)
+
+
+def tool(name, args):
+    for i in range(3):
+        try:
+            res = rpc('tools/call', {'name': name, 'arguments': args})
+            time.sleep(GAP)
+            txt = ''.join(c.get('text', '') for c in (res or {}).get('content', []) if c.get('type') == 'text')
+            return json.loads(txt) if txt.strip().startswith('{') else None
+        except Exception as e:
+            if i == 2:
+                log(f'  ! {name} {args}: {type(e).__name__} {str(e)[:120]}'); return None
+            time.sleep(GAP * (3 + 4 * i))
+
+
+# ───────────── 단지 매칭 ─────────────
+def norm(s):
+    return re.sub(r'(아파트|\s|\(.*?\))', '', s or '')
+
+
+def find(t):
+    """국토부 단지 → 리치고 단지. 같은 구 결과만 받고, 이름이 여럿 걸리면 완전 일치만 인정."""
+    gu, n = GU[t['sgg']], t['name']
+    base = re.sub(r'\(.*?\)', '', n).strip()
+    for q in dict.fromkeys([n, base, re.sub(r'\d+단지$', '', base).strip(), f"{t['dong']} {base}"]):
+        hits = [h for h in (tool('search_apartments', {'query': q[:40]}) or {}).get('results', []) if gu in (h.get('address') or '')]
+        same = [h for h in hits if norm(h['name']) in (norm(n), norm(q))]
+        pick = same if len(same) == 1 else (hits if len(hits) == 1 else [])
+        if pick: return pick[0]['danji_id']
+    return None
+
+
+def same_place(ts, ov):
+    """동 이름과 세대수로 매칭을 다시 확인 (다른 단지에 잘못 붙는 것 방지)."""
+    jibun, hh = (ov.get('address') or {}).get('jibun') or '', ov.get('households') or 0
+    return any(t['dong'] in jibun and abs(hh - int(t['hh'])) <= 0.3 * int(t['hh']) for t in ts)
+
+
+# ───────────── 실거래 ─────────────
+def load_trades():
+    T = defaultdict(list)
+    for f in glob.glob(os.path.join(SEEN, 'seen_*.csv')):
+        for r in list(csv.reader(open(f, encoding='utf-8')))[1:]:
+            p = r[0].split('|')
+            if len(p) == 7 and p[6] == 'A':                         # 중개거래만
+                T[p[0]] += [(float(p[2]), int(p[4]), int(p[5]))] * int(r[1])
+    return T
+
+
+def recent(T, seqs, lo, hi):
+    x = [(ymd, amt) for s in seqs for a, ymd, amt in T.get(s, []) if lo - 0.5 <= a <= hi + 0.5]
+    return (round(sum(a for _, a in x) / len(x)), len(x)) if x else (None, 0)
+
+
+# ───────────── 포착 ─────────────
+def rng(s):
+    v = [float(x) for x in re.findall(r'\d+(?:\.\d+)?', s or '')]
+    return (min(v), max(v)) if v else None
+
+
+def judge(low, quick, est, prev):
+    """포착 사유 목록. prev=직전 실행의 최저 호가"""
+    if not (low and est) or low > est: return []
+    why = []
+    if quick and low <= quick: why.append('급매 기준 이하')
+    if prev and low <= prev * (1 - DROP): why.append(f'최저 호가 {(low / prev - 1) * 100:.1f}%')
+    return why
+
+
+def scan(targets, S, T):
+    ids, low0 = S.setdefault('ids', {}), S.get('low', {})
+    groups, miss = defaultdict(list), []
+    for t in targets:
+        if t['aptSeq'] not in ids: ids[t['aptSeq']] = find(t)
+        (groups[ids[t['aptSeq']]].append(t) if ids[t['aptSeq']] else miss.append(t['name']))
+    hits, low1, n_ok, n_sz, asof = [], {}, 0, 0, ''
+    for did, ts in groups.items():
+        ov = tool('get_apartment_overview', {'danji_id': did})
+        if not ov: continue
+        if not same_place(ts, ov):
+            miss.append(f"{ts[0]['name']}(다른 단지로 매칭)"); continue
+        n_ok += 1
+        for u in ov.get('pyeongs', []):
+            r, sl, est = rng(u.get('private_area_m2')), u.get('sale_listings') or {}, u.get('richgo_sale_price_manwon')
+            low = sl.get('asking_min_manwon')
+            if not r or not any(a <= r[0] and r[1] <= b for a, b in SIZES) or not low or (sl.get('count') or 0) < MIN_LIST: continue
+            n_sz += 1
+            asof = max(asof, sl.get('as_of') or '')
+            k = f"{did}|{u['pyeong']}"
+            low1[k] = low
+            if not est or low > est: continue
+            fa = (tool('get_fair_asking_price', {'danji_id': did, 'pyeong': u['pyeong']}) or {})
+            band = next((b for b in (fa.get('fair_asking_price') or {}).get('bands', []) if b['band'] == '저층'), {}) if fa.get('pyeong') == u['pyeong'] else {}
+            quick, prev = band.get('quick_sale_from_manwon'), low0.get(k)
+            why = judge(low, quick, est, prev)
+            if not why or prev and low >= prev: continue            # 이미 알린 가격이면 반복하지 않음
+            avg, cnt = recent(T, [t['aptSeq'] for t in ts], *r)
+            hits.append(dict(did=did, name=ov['name'], gu=GU[ts[0]['sgg']], dong=ts[0]['dong'], hh=ov['households'], py=u['pyeong'], ar=int(r[0]),
+                             low=low, quick=quick, est=est, n=sl['count'], avg=avg, cnt=cnt, why=why))
+    S['low'] = {**low0, **low1}
+    hits.sort(key=lambda h: h['low'] / (h['avg'] or h['est']))
+    return hits, dict(danji=len(groups), ok=n_ok, sizes=n_sz, miss=miss, asof=asof)
+
+
+# ───────────── 게시물 ─────────────
+def won(v):
+    return f'{v / 10000:.2f}'.rstrip('0').rstrip('.') + '억'
+
+
+def render(hits, st, today):
+    e = html.escape
+    out = [f"🔻 <b>서울 대단지 급매 포착</b> | {today:%m.%d}({'월화수목금토일'[today.weekday()]})\n"
+           f"- {st['ok']}개 단지 · {st['sizes']}개 평형 점검, <b>{len(hits)}건 포착</b>"]
+    for h in hits:
+        cmp_ = f"실거래 평균 {won(h['avg'])}({h['cnt']}건) 대비 <b>{(h['low'] / h['avg'] - 1) * 100:+.1f}%</b>" if h['avg'] else '최근 3개월 실거래 없음'
+        s = (f"▼ <b>{e(h['name'])}</b> {h['py']}평(전용 {h['ar']}㎡) 최저 호가 <b>{won(h['low'])}</b>\n"
+             f"   {h['gu']} {e(h['dong'])} · {h['hh']:,}세대 · 매물 {h['n']}건\n"
+             f"   {cmp_}\n"
+             f"   {' · '.join(h['why'])}" + (f" (저층 기준 {won(h['quick'])})" if h['quick'] else '') +
+             f" · <a href=\"https://m.richgo.ai/realty/danji/{h['did']}?pyeongType={h['py']}\">단지 보기</a>")
+        if h['low'] < h['est'] * (1 - SUSPECT): s += '\n   ⚠️ 시세보다 15% 이상 낮음 — 세 낀 매물·특수 조건·입력 오류 확인'
+        out.append(s)
+    out.append(f"※ 호가·급매 기준: 리치고(m.richgo.ai, 매물 {st['asof'] or '-'} 기준, 급매 기준은 추정치) · 실거래: 국토부 최근 3개 계약월 중개거래 · 최저가 매물의 동·층은 미확인")
+    msgs, cur = [], ''
+    for b in out:
+        if cur and len(cur) + len(b) > 3500: msgs.append(cur); cur = ''
+        cur = f'{cur}\n\n{b}' if cur else b
+    return msgs + [cur]
+
+
+def send_me(msgs):
+    tok, chat = os.environ.get('TELEGRAM_BOT_TOKEN'), os.environ.get('ALERT_CHAT_ID')
+    if not (tok and chat): raise SystemExit('TELEGRAM_BOT_TOKEN·ALERT_CHAT_ID 없음')
+    for m in msgs:
+        body = json.dumps(dict(chat_id=chat, text=m, parse_mode='HTML', disable_web_page_preview=True)).encode()
+        try:
+            urllib.request.urlopen(urllib.request.Request(f'https://api.telegram.org/bot{tok}/sendMessage', body, {'Content-Type': 'application/json'}), timeout=30).read()
+        except urllib.error.HTTPError as ex:
+            raise SystemExit('텔레그램 발송 실패: ' + ex.read().decode('utf-8', 'replace')[:200])
+        time.sleep(1.2)
+
+
+def main(mode, do_send):
+    try:
+        connect()
+    except Exception as ex:
+        raise SystemExit(f'리치고 접속 실패: {type(ex).__name__} {str(ex)[:200]}')
+    log('리치고 접속 성공')
+    targets = list(csv.DictReader(open(os.path.join(BASE, 'targets.csv'), encoding='utf-8')))
+    if mode == 'test': targets = targets[:20]
+    sp = os.path.join(STATE, 'state.json')
+    S = json.load(open(sp, encoding='utf-8')) if mode == 'full' and os.path.exists(sp) else {}
+    t0 = time.time()
+    hits, st = scan(targets, S, load_trades())
+    log(f"대상 {len(targets)} · 리치고 단지 {st['danji']} · 확인 {st['ok']} · 평형 {st['sizes']} · 포착 {len(hits)} · 매물 기준일 {st['asof']} · 호출 {_n} · {time.time() - t0:.0f}초")
+    log('매칭 실패:', ', '.join(st['miss']) or '없음')
+    log('포착:', ', '.join(f"{h['name']} {h['py']}평" for h in hits) or '없음')
+    if not st['ok']: raise SystemExit('조회된 단지가 없습니다')
+    if do_send: send_me(render(hits, st, dt.datetime.now(KST).date())); log('개인 텔레그램 발송 완료')
+    if mode == 'full':
+        os.makedirs(STATE, exist_ok=True)
+        json.dump(S, open(sp, 'w', encoding='utf-8'), ensure_ascii=False)
+
+
+if __name__ == '__main__':
+    a = sys.argv[1:]
+    if not a or a[0] not in ('test', 'full'): raise SystemExit(__doc__)
+    main(a[0], '--send' in a)

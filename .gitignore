@@ -16,3 +16,4 @@ issue_bot/requests/
 issue_bot/reports/
 52w_bot/runs/**/*.csv
 52w_bot/runs/**/*.png
+quick_bot/state/
