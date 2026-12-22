@@ -1,4 +1,4 @@
-"""서울 대단지 급매 포착 (리치고 매물 호가 × 국토부 실거래) — 시험판: 개인 텔레그램으로만 발송
+"""서울 대단지 급매 포착 (리치고 매물 호가 × 국토부 실거래) → 신고가와 같은 텔레그램 채널로 발송
 사용법
   python quick.py test [--send]     # 세대수 상위 20곳만 (접속·매칭·포착 확인)
   python quick.py full [--send]     # targets.csv 전체 (1,000세대 이상)
@@ -11,7 +11,7 @@
 비교: apt_bot/state/seen_*.csv(최근 3개 계약월 국토부 신고분)의 중개거래 평균
 상태(quick_bot/state)는 저장소에 커밋하지 않고 Actions 캐시에만 둔다.
 """
-import os, sys, re, csv, glob, json, time, html, datetime as dt, urllib.request
+import os, sys, re, csv, glob, json, time, html, datetime as dt, urllib.request, urllib.error
 from collections import defaultdict
 from zoneinfo import ZoneInfo
 
@@ -193,16 +193,27 @@ def render(hits, st, today):
     return msgs + [cur]
 
 
-def send_me(msgs):
-    tok, chat = os.environ.get('TELEGRAM_BOT_TOKEN'), os.environ.get('ALERT_CHAT_ID')
-    if not (tok and chat): raise SystemExit('TELEGRAM_BOT_TOKEN·ALERT_CHAT_ID 없음')
+def chat_id(raw):
+    """apt_bot/apt.py의 chat_id와 같은 규칙: '#', 공백, 따옴표를 걷어내고 -100… 형식으로 맞춘다."""
+    c = (raw or '').strip().strip('\'"')
+    d = ''.join(ch for ch in c if ch.isdigit())
+    if c.startswith('@') or not d: return c
+    return '-' + d if d.startswith('100') and len(d) >= 13 else '-100' + d
+
+
+def send(msgs):
+    tok, chat = (os.environ.get('APT_BOT_TOKEN') or '').strip(), chat_id(os.environ.get('APT_CHAT_ID'))
+    if not (tok and chat): raise SystemExit('APT_BOT_TOKEN·APT_CHAT_ID 없음')
+    ids = []
     for m in msgs:
         body = json.dumps(dict(chat_id=chat, text=m, parse_mode='HTML', disable_web_page_preview=True)).encode()
         try:
-            urllib.request.urlopen(urllib.request.Request(f'https://api.telegram.org/bot{tok}/sendMessage', body, {'Content-Type': 'application/json'}), timeout=30).read()
+            with urllib.request.urlopen(urllib.request.Request(f'https://api.telegram.org/bot{tok}/sendMessage', body, {'Content-Type': 'application/json'}), timeout=30) as r:
+                ids.append(json.loads(r.read())['result']['message_id'])
         except urllib.error.HTTPError as ex:
             raise SystemExit('텔레그램 발송 실패: ' + ex.read().decode('utf-8', 'replace')[:200])
         time.sleep(1.2)
+    return ids
 
 
 def main(mode, do_send):
@@ -221,7 +232,8 @@ def main(mode, do_send):
     log('매칭 실패:', ', '.join(st['miss']) or '없음')
     log('포착:', ', '.join(f"{h['name']} {h['py']}평" for h in hits) or '없음')
     if not st['ok']: raise SystemExit('조회된 단지가 없습니다')
-    if do_send: send_me(render(hits, st, dt.datetime.now(KST).date())); log('개인 텔레그램 발송 완료')
+    if not hits: log('새로 포착된 급매 없음 → 발송 없음')
+    elif do_send: log('채널 발송 완료 · 메시지 번호', send(render(hits, st, dt.datetime.now(KST).date())))
     if mode == 'full':
         os.makedirs(STATE, exist_ok=True)
         json.dump(S, open(sp, 'w', encoding='utf-8'), ensure_ascii=False)

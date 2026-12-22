@@ -1,6 +1,6 @@
-name: quick — 서울 대단지 급매 포착 (시험)
+name: quick — 서울 대단지 급매 포착
 on:
-  workflow_dispatch:            # 자동 예약 없음. 채널이 아니라 개인 텔레그램(ALERT_CHAT_ID)으로만 발송
+  workflow_dispatch:            # 자동 예약 없음. 신고가(apt)와 같은 채널·봇으로 발송
     inputs:
       mode:
         description: test=세대수 상위 20곳 (약 5분), full=1,000세대 이상 379곳 (첫 실행 1시간 안팎)
@@ -15,8 +15,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
-      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-      ALERT_CHAT_ID: ${{ secrets.ALERT_CHAT_ID }}
+      APT_BOT_TOKEN: ${{ secrets.APT_BOT_TOKEN }}
+      APT_CHAT_ID: ${{ secrets.APT_CHAT_ID }}
       MODE: ${{ inputs.mode }}
     steps:
       - uses: actions/checkout@v4
