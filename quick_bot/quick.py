@@ -128,7 +128,7 @@ def scan(targets, S, T):
         if t['aptSeq'] not in ids: ids[t['aptSeq']] = find(t)
         if ids[t['aptSeq']]: groups[ids[t['aptSeq']]].append(t)
         else: miss.append(t)
-    hits, n_ok, n_sz, asof, place = [], 0, 0, '', {}
+    hits, n_ok, n_sz, asof, place, seen, still = [], 0, 0, '', {}, set(), set()
     for did, ts in groups.items():
         ov = tool('get_apartment_overview', {'danji_id': did})
         if not ov: continue
@@ -148,7 +148,9 @@ def scan(targets, S, T):
             asof = max(asof, sl.get('as_of') or '')
             k = f"{did}|{int(r[0])}"
             avg, cnt, tmin = recent(T, [t['aptSeq'] for t in ts], *r)
-            if not cheap(low, est, avg, cnt, tmin): told.pop(k, None) if told.get(k, 0) < low else None; continue
+            seen.add(k)
+            if not cheap(low, est, avg, cnt, tmin): continue
+            still.add(k)
             if told.get(k) and low >= told[k]: continue               # 이미 알린 가격이면 반복하지 않음
             fa = tool('get_fair_asking_price', {'danji_id': did, 'pyeong': u['pyeong']}) or {}
             band = next((b for b in (fa.get('fair_asking_price') or {}).get('bands', []) if b['band'] == '저층'), {}) if fa.get('pyeong') == u['pyeong'] else {}
@@ -157,6 +159,7 @@ def scan(targets, S, T):
             hits.append(dict(did=did, name=ov['name'], gu=GU[ts[0]['sgg']], dong=ts[0]['dong'], hh=ov['households'], py=u['pyeong'], ar=int(r[0]),
                              low=low, quick=quick, est=est, n=sl['count'], avg=avg, cnt=cnt, tmin=tmin, prev=told.get(k)))
             told[k] = low
+    for k in seen - still: told.pop(k, None)      # 싼 매물이 사라진 면적은 다음에 다시 나오면 새로 알림
     miss = [t['name'] for t in miss if (t['dong'], t['hh']) not in place]
     hits.sort(key=lambda h: h['low'] / (h['avg'] if h['cnt'] >= MIN_TRADES else h['est']))
     return hits, dict(danji=len(groups), ok=n_ok, sizes=n_sz, miss=miss, asof=asof)
