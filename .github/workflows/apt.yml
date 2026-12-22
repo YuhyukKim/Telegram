@@ -1,8 +1,9 @@
 name: apt — 서울 아파트 신고가
 on:
-  schedule:                     # 하루 1건만 발송(같은 날 재실행은 SKIP)이라 지연돼도 무방 → GitHub 자체 예약 사용
-    - cron: '40 23 * * *'       # KST 매일 08:40
-    - cron: '40 5 * * *'        # KST 매일 14:40 (오전에 국토부 자료가 아직 안 올라왔을 때 대비)
+  # GitHub 자체 예약은 꺼 둠(2026-12-22) — 수동 실행·외부 스케줄러 호출(workflow_dispatch)만 사용
+  #  schedule:                     # 하루 1건만 발송(같은 날 재실행은 SKIP)이라 지연돼도 무방 → GitHub 자체 예약 사용
+  #    - cron: '40 23 * * *'       # KST 매일 08:40
+  #    - cron: '40 5 * * *'        # KST 매일 14:40 (오전에 국토부 자료가 아직 안 올라왔을 때 대비)
   workflow_dispatch:
     inputs:
       mode:
