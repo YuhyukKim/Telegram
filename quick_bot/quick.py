@@ -3,9 +3,11 @@
   python quick.py test [--send]     # 세대수 상위 20곳만 (접속·매칭·포착 확인)
   python quick.py full [--send]     # targets.csv 전체 (1,000세대 이상)
 포착 기준 (전용 58~60.5㎡·83~85.5㎡, 매물 3건 이상)
+  대단지는 최저 호가가 실거래 평균보다 9~13% 낮은 것이 보통이라(2026-12-22 상위 20곳 점검) 아래를 모두 만족해야 포착한다.
   ① 최저 호가 ≤ 리치고 '저층' 급매 기준가  — 최저가 매물의 층을 알 수 없어 가장 낮은 저층 기준을 쓴다
-     단, 최저 호가가 리치고 추정 시세보다 높으면 제외
-  ② 최저 호가가 직전 실행보다 3% 이상 하락하고 리치고 추정 시세 이하
+  ② 최근 3개 계약월 중개거래 평균보다 10% 이상 낮고, 그 기간 최저 실거래가보다도 낮음
+     (거래 3건 미만이면 리치고 추정 시세보다 12% 이상 낮음)
+  한 번 알린 평형은 최저 호가가 더 내려갈 때만 다시 알린다.
 비교: apt_bot/state/seen_*.csv(최근 3개 계약월 국토부 신고분)의 중개거래 평균
 상태(quick_bot/state)는 저장소에 커밋하지 않고 Actions 캐시에만 둔다.
 """
@@ -20,7 +22,7 @@ KST = ZoneInfo('Asia/Seoul')
 URL = 'https://m.richgo.ai/api/mcp'
 GAP = 1.3
 SIZES = [(58.0, 60.5), (83.0, 85.5)]
-MIN_LIST, DROP, SUSPECT = 3, 0.03, 0.15
+MIN_LIST, MIN_TRADES, CUT, CUT_EST, SUSPECT, TOP = 3, 3, 0.10, 0.12, 0.15, 20
 GU = {'11110': '종로구', '11140': '중구', '11170': '용산구', '11200': '성동구', '11215': '광진구', '11230': '동대문구',
       '11260': '중랑구', '11290': '성북구', '11305': '강북구', '11320': '도봉구', '11350': '노원구', '11380': '은평구',
       '11410': '서대문구', '11440': '마포구', '11470': '양천구', '11500': '강서구', '11530': '구로구', '11545': '금천구',
@@ -104,7 +106,7 @@ def load_trades():
 
 def recent(T, seqs, lo, hi):
     x = [(ymd, amt) for s in seqs for a, ymd, amt in T.get(s, []) if lo - 0.5 <= a <= hi + 0.5]
-    return (round(sum(a for _, a in x) / len(x)), len(x)) if x else (None, 0)
+    return (round(sum(a for _, a in x) / len(x)), len(x), min(a for _, a in x)) if x else (None, 0, None)
 
 
 # ───────────── 포착 ─────────────
@@ -113,47 +115,50 @@ def rng(s):
     return (min(v), max(v)) if v else None
 
 
-def judge(low, quick, est, prev):
-    """포착 사유 목록. prev=직전 실행의 최저 호가"""
-    if not (low and est) or low > est: return []
-    why = []
-    if quick and low <= quick: why.append('급매 기준 이하')
-    if prev and low <= prev * (1 - DROP): why.append(f'최저 호가 {(low / prev - 1) * 100:.1f}%')
-    return why
+def cheap(low, est, avg, cnt, tmin):
+    """실거래(부족하면 추정 시세) 대비 충분히 낮은가"""
+    if cnt >= MIN_TRADES: return low <= avg * (1 - CUT) and low < tmin
+    return bool(est) and low <= est * (1 - CUT_EST)
 
 
 def scan(targets, S, T):
-    ids, low0 = S.setdefault('ids', {}), S.get('low', {})
+    ids, told = S.setdefault('ids', {}), S.setdefault('told', {})
     groups, miss = defaultdict(list), []
     for t in targets:
         if t['aptSeq'] not in ids: ids[t['aptSeq']] = find(t)
-        (groups[ids[t['aptSeq']]].append(t) if ids[t['aptSeq']] else miss.append(t['name']))
-    hits, low1, n_ok, n_sz, asof = [], {}, 0, 0, ''
+        if ids[t['aptSeq']]: groups[ids[t['aptSeq']]].append(t)
+        else: miss.append(t)
+    hits, n_ok, n_sz, asof, place = [], 0, 0, '', {}
     for did, ts in groups.items():
         ov = tool('get_apartment_overview', {'danji_id': did})
         if not ov: continue
         if not same_place(ts, ov):
-            miss.append(f"{ts[0]['name']}(다른 단지로 매칭)"); continue
+            miss += ts
+            for t in ts: ids[t['aptSeq']] = None
+            continue
         n_ok += 1
+        for t in ts: place[t['dong'], t['hh']] = did
+        # 한 단지가 국토부에 여러 이름으로 나뉜 경우(미륭·미성·삼호3 등): 동·세대수가 같으면 같은 단지로 보고 실거래를 합친다
+        ts = [t for t in targets if (t['dong'], t['hh']) in {(x['dong'], x['hh']) for x in ts}]
         for u in ov.get('pyeongs', []):
             r, sl, est = rng(u.get('private_area_m2')), u.get('sale_listings') or {}, u.get('richgo_sale_price_manwon')
             low = sl.get('asking_min_manwon')
             if not r or not any(a <= r[0] and r[1] <= b for a, b in SIZES) or not low or (sl.get('count') or 0) < MIN_LIST: continue
             n_sz += 1
             asof = max(asof, sl.get('as_of') or '')
-            k = f"{did}|{u['pyeong']}"
-            low1[k] = low
-            if not est or low > est: continue
-            fa = (tool('get_fair_asking_price', {'danji_id': did, 'pyeong': u['pyeong']}) or {})
+            k = f"{did}|{int(r[0])}"
+            avg, cnt, tmin = recent(T, [t['aptSeq'] for t in ts], *r)
+            if not cheap(low, est, avg, cnt, tmin): told.pop(k, None) if told.get(k, 0) < low else None; continue
+            if told.get(k) and low >= told[k]: continue               # 이미 알린 가격이면 반복하지 않음
+            fa = tool('get_fair_asking_price', {'danji_id': did, 'pyeong': u['pyeong']}) or {}
             band = next((b for b in (fa.get('fair_asking_price') or {}).get('bands', []) if b['band'] == '저층'), {}) if fa.get('pyeong') == u['pyeong'] else {}
-            quick, prev = band.get('quick_sale_from_manwon'), low0.get(k)
-            why = judge(low, quick, est, prev)
-            if not why or prev and low >= prev: continue            # 이미 알린 가격이면 반복하지 않음
-            avg, cnt = recent(T, [t['aptSeq'] for t in ts], *r)
+            quick = band.get('quick_sale_from_manwon')
+            if not quick or low > quick: continue
             hits.append(dict(did=did, name=ov['name'], gu=GU[ts[0]['sgg']], dong=ts[0]['dong'], hh=ov['households'], py=u['pyeong'], ar=int(r[0]),
-                             low=low, quick=quick, est=est, n=sl['count'], avg=avg, cnt=cnt, why=why))
-    S['low'] = {**low0, **low1}
-    hits.sort(key=lambda h: h['low'] / (h['avg'] or h['est']))
+                             low=low, quick=quick, est=est, n=sl['count'], avg=avg, cnt=cnt, tmin=tmin, prev=told.get(k)))
+            told[k] = low
+    miss = [t['name'] for t in miss if (t['dong'], t['hh']) not in place]
+    hits.sort(key=lambda h: h['low'] / (h['avg'] if h['cnt'] >= MIN_TRADES else h['est']))
     return hits, dict(danji=len(groups), ok=n_ok, sizes=n_sz, miss=miss, asof=asof)
 
 
@@ -166,15 +171,17 @@ def render(hits, st, today):
     e = html.escape
     out = [f"🔻 <b>서울 대단지 급매 포착</b> | {today:%m.%d}({'월화수목금토일'[today.weekday()]})\n"
            f"- {st['ok']}개 단지 · {st['sizes']}개 평형 점검, <b>{len(hits)}건 포착</b>"]
-    for h in hits:
-        cmp_ = f"실거래 평균 {won(h['avg'])}({h['cnt']}건) 대비 <b>{(h['low'] / h['avg'] - 1) * 100:+.1f}%</b>" if h['avg'] else '최근 3개월 실거래 없음'
-        s = (f"▼ <b>{e(h['name'])}</b> {h['py']}평(전용 {h['ar']}㎡) 최저 호가 <b>{won(h['low'])}</b>\n"
-             f"   {h['gu']} {e(h['dong'])} · {h['hh']:,}세대 · 매물 {h['n']}건\n"
-             f"   {cmp_}\n"
-             f"   {' · '.join(h['why'])}" + (f" (저층 기준 {won(h['quick'])})" if h['quick'] else '') +
-             f" · <a href=\"https://m.richgo.ai/realty/danji/{h['did']}?pyeongType={h['py']}\">단지 보기</a>")
-        if h['low'] < h['est'] * (1 - SUSPECT): s += '\n   ⚠️ 시세보다 15% 이상 낮음 — 세 낀 매물·특수 조건·입력 오류 확인'
+    for h in hits[:TOP]:
+        if h['cnt'] >= MIN_TRADES:
+            cmp_ = f"실거래 평균 {won(h['avg'])}({h['cnt']}건) 대비 <b>{(h['low'] / h['avg'] - 1) * 100:.1f}%</b> · 최저 실거래 {won(h['tmin'])}"
+        else:
+            cmp_ = f"리치고 추정 시세 {won(h['est'])} 대비 <b>{(h['low'] / h['est'] - 1) * 100:.1f}%</b> (최근 실거래 {h['cnt']}건)"
+        s = (f"▼ <b>{e(h['name'])}</b> {h['py']}평(전용 {h['ar']}㎡) 최저 호가 <b>{won(h['low'])}</b>" + (f" (이전 {won(h['prev'])})" if h['prev'] else '') +
+             f"\n   {h['gu']} {e(h['dong'])} · {h['hh']:,}세대 · 매물 {h['n']}건\n   {cmp_}\n"
+             f"   급매 기준(저층) {won(h['quick'])} · <a href=\"https://m.richgo.ai/realty/danji/{h['did']}?pyeongType={h['py']}\">단지 보기</a>")
+        if h['low'] < h['est'] * (1 - SUSPECT): s += '\n   ⚠️ 추정 시세보다 15% 이상 낮음 — 세 낀 매물·특수 조건·입력 오류 확인'
         out.append(s)
+    if len(hits) > TOP: out.append(f'외 {len(hits) - TOP}건은 할인율이 낮아 생략')
     out.append(f"※ 호가·급매 기준: 리치고(m.richgo.ai, 매물 {st['asof'] or '-'} 기준, 급매 기준은 추정치) · 실거래: 국토부 최근 3개 계약월 중개거래 · 최저가 매물의 동·층은 미확인")
     msgs, cur = [], ''
     for b in out:

@@ -3,7 +3,7 @@ on:
   workflow_dispatch:            # 자동 예약 없음. 채널이 아니라 개인 텔레그램(ALERT_CHAT_ID)으로만 발송
     inputs:
       mode:
-        description: test=세대수 상위 20곳 (1~2분), full=1,000세대 이상 379곳
+        description: test=세대수 상위 20곳 (약 5분), full=1,000세대 이상 379곳 (첫 실행 1시간 안팎)
         type: choice
         options: [test, full]
         default: test
@@ -13,7 +13,7 @@ concurrency: { group: quick, cancel-in-progress: false }
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 180
     env:
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       ALERT_CHAT_ID: ${{ secrets.ALERT_CHAT_ID }}
@@ -22,10 +22,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
-      - uses: actions/cache@v4      # 직전 최저 호가·단지 ID (저장소에는 커밋하지 않음)
+      - uses: actions/cache/restore@v4      # 단지 ID·이미 알린 가격 (저장소에는 커밋하지 않음)
         if: env.MODE == 'full'
-        with:
-          path: quick_bot/state
-          key: quick-state-${{ github.run_id }}
-          restore-keys: quick-state-
+        with: { path: quick_bot/state, key: "quick-state-${{ github.run_id }}", restore-keys: quick-state- }
       - run: python quick_bot/quick.py "$MODE" --send
+      - uses: actions/cache/save@v4
+        if: env.MODE == 'full' && success()
+        with: { path: quick_bot/state, key: "quick-state-${{ github.run_id }}" }
